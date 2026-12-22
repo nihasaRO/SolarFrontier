@@ -9,7 +9,7 @@
     <property id="k7" type="number">0</property>
     <property id="k8" type="number">0</property>
     <property id="k9" type="number">1</property>
-    <property id="k10" type="number">0</property>
+    <property id="k10" type="number">2</property>
     <property id="k11" type="number">2</property>
     <property id="k12" type="number">1</property>
     <property id="k13" type="number">0</property>
@@ -31,4 +31,5 @@
     <property id="k29" type="number">36</property>
     <property id="k30" type="number">0</property>
     <property id="k31" type="number">4</property>
+    <property id="k32" type="number">0</property>
 </properties>

@@ -133,7 +133,7 @@ def write_bmfont(font, name, outdir, face):
 
 SMALL_CHARS = "0123456789:%-.+/ABCDEFGHIJKLMNOPQRSTUVWXYZ \u00b0~"
 MID_CHARS = "0123456789-%\u00b0"
-MED_CHARS = "0123456789-%:.\u00b0"
+MED_CHARS = "0123456789-%:./\u00b0"
 TIME_CHARS = "0123456789"
 
 
@@ -544,8 +544,8 @@ def icon_sheet(path, scale=10):
 
 
 if __name__ == "__main__":
-    os.makedirs("/home/claude/gen/out", exist_ok=True)
-    icon_sheet("/home/claude/gen/out/icons.png")
+    os.makedirs("out", exist_ok=True)
+    icon_sheet("out/icons.png")
     print("icons ok")
 
 

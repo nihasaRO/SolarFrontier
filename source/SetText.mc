@@ -6,12 +6,12 @@ module SetText {
     // setting i's options: an array of chunks (a computed list like "day" is one chunk). Per setting (identical
     // lists shared): below 100 a list resource, from 100 an entry of S. Built here, so no table stays in memory.
     function list(i) as Lang.Array {
-        var t = [ 100, 101, 0, 0, 0, 102, 103, 1, 104, 105, 106, 107, 108, 2, 2, 3, 3, 3, 4, 5, 109, 6, 7, 110, 111, 112, 8, 113, 9, 114, 115, 7 ]b;
+        var t = [ 100, 101, 0, 0, 0, 102, 103, 1, 2, 104, 105, 106, 107, 3, 3, 4, 4, 4, 5, 6, 108, 7, 8, 109, 110, 111, 9, 112, 10, 113, 114, 8, 11 ]b;
         var x = t[i];
         if (x >= 100) {
             return (WatchUi.loadResource(Rez.JsonData.S) as Lang.Array)[x - 100] as Lang.Array;
         }
-        var ids = [ Rez.JsonData.L2, Rez.JsonData.L5, Rez.JsonData.L11, Rez.JsonData.L12, Rez.JsonData.L13, Rez.JsonData.L14, Rez.JsonData.L16, Rez.JsonData.L17, Rez.JsonData.L21, Rez.JsonData.L23 ];
+        var ids = [ Rez.JsonData.L2, Rez.JsonData.L5, Rez.JsonData.L6, Rez.JsonData.L11, Rez.JsonData.L12, Rez.JsonData.L13, Rez.JsonData.L14, Rez.JsonData.L16, Rez.JsonData.L17, Rez.JsonData.L21, Rez.JsonData.L23, Rez.JsonData.L26 ];
         return WatchUi.loadResource(ids[x]) as Lang.Array;
     }
 

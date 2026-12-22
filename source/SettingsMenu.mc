@@ -2,7 +2,7 @@ import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// On-watch settings: all 32 settings and every option, in one view with three levels (groups, the settings of a
+// On-watch settings: all 33 settings and every option, in one view with three levels (groups, the settings of a
 // group with their current values, the options of one setting). No stacked menus and no stored label cache:
 // at most one setting's option list is loaded at a time, and only while it is shown.
 // UP/DOWN move, GPS opens or saves, BACK cancels or goes up; BACK at the top lets the watch close the settings.
@@ -27,9 +27,9 @@ class MenuView extends WatchUi.View {
         View.initialize();
         mFace = face;
         // Settings grouped by theme, in screen order. The menu lists the group titles; the Garmin Connect app shows
-        // the same order with the group name in front of each title (tools/make_project.py reads this list).
-        mGroups = [ [ 12, 5, 24 ]b, [ 0, 19, 1, 20, 21, 22 ]b, [ 7 ]b, [ 23, 11, 6, 26, 27, 28, 29 ]b,
-                    [ 13, 14, 25 ]b, [ 2, 3, 4 ]b, [ 15, 16, 17, 18, 31 ]b, [ 9, 10 ]b, [ 30 ]b ];
+        // the same groups as sub-pages with a description (tools/make_project.py reads this list).
+        mGroups = [ [ 12, 5, 6, 11, 25, 24, 32 ]b, [ 0, 19, 1, 20, 21, 22 ]b, [ 7 ]b, [ 23, 8 ]b, [ 13, 14 ]b,
+                    [ 15, 16, 17, 18, 31 ]b, [ 2, 3, 4 ]b, [ 9, 10 ]b, [ 26, 27, 28, 29 ]b, [ 30 ]b ];
         show();
     }
 

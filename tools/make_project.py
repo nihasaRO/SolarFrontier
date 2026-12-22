@@ -110,7 +110,7 @@ defaults = list(map(int, re.findall(r"\d+", re.search(r"DEFAULTS = \[(.*?)\]b?;"
 group_titles = text["g"]
 groups = [list(map(int, re.findall(r"\d+", grp))) for grp in re.findall(r"\[([^\[\]]*)\]", re.search(r"mGroups = \[(.*?)\];", menu_src, re.S).group(1))]
 order = [i for grp in groups for i in grp]
-section = {i: group_titles[k] for k, grp in enumerate(groups) for i in grp}
+assert len(group_titles) == len(groups) == len(text["gd"])
 assert len(set(order)) == len(order) and set(order) <= set(range(len(keys)))   # a setting outside every group is
                                                      # retired: its storage number stays reserved, no menu, no phone entry
 sdir = os.path.join(PROJ, "resources", "settings")
@@ -122,16 +122,28 @@ with open(os.path.join(sdir, "properties.xml"), "w", newline="\n") as fh:
     fh.write('</properties>\n')
 strings = []
 with open(os.path.join(sdir, "settings.xml"), "w", newline="\n") as fh:
+    # Connect IQ settings groups (System 5+): each group is a sub-page in the phone app with its description on top.
+    # The phone title (pt) can be longer than the watch's (t); an empty pt means the same text.
+    # One page with "Group: Title" by default. Connect IQ settings groups (GROUPED_SETTINGS=1) showed no settings at
+    # all in the phone app in the 1.9.24 beta, and Garmin's forums report grouped settings that are not saved or not
+    # passed to the watch (Android and iPhone); keep them off until Garmin fixes that.
+    flat = os.environ.get("GROUPED_SETTINGS") != "1"
     fh.write("<settings>\n")
-    for i in order:
-        title = section[i] + ": " + text["t"][i]
-        strings.append((f"st{i}", title))
-        fh.write(f'    <setting propertyKey="@Properties.{keys[i]}" title="@Strings.st{i}">\n')
-        fh.write('        <settingConfig type="list">\n')
-        for j in display_order(i):              # same order as the watch; value = the stored option
-            strings.append((f"so{i}_{j}", text["o"][i][j]))
-            fh.write(f'            <listEntry value="{j}">@Strings.so{i}_{j}</listEntry>\n')
-        fh.write("        </settingConfig>\n    </setting>\n")
+    for g, grp in enumerate(groups):
+        if not flat:
+            strings.append((f"sg{g}", group_titles[g]))
+            strings.append((f"sgd{g}", text["gd"][g]))
+            fh.write(f'    <group id="g{g}" title="@Strings.sg{g}" description="@Strings.sgd{g}">\n')
+        for i in grp:
+            strings.append((f"st{i}", (group_titles[g] + ": " if flat else "") + (text["pt"][i] or text["t"][i])))
+            fh.write(f'        <setting propertyKey="@Properties.{keys[i]}" title="@Strings.st{i}">\n')
+            fh.write('            <settingConfig type="list">\n')
+            for j in display_order(i):              # same order as the watch; value = the stored option
+                strings.append((f"so{i}_{j}", text["o"][i][j]))
+                fh.write(f'                <listEntry value="{j}">@Strings.so{i}_{j}</listEntry>\n')
+            fh.write("            </settingConfig>\n        </setting>\n")
+        if not flat:
+            fh.write("    </group>\n")
     fh.write("</settings>\n")
 with open(os.path.join(sdir, "strings.xml"), "w", newline="\n") as fh:
     fh.write("<strings>\n")

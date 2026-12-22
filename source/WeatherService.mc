@@ -10,6 +10,7 @@ import Toybox.Time;
 // for the remembered location and hands a small summary to the face. Air quality and pollen come from
 // Open-Meteo's air-quality service (CAMS data), only while a slot shows them.
 // The summary is an array of 40 values at fixed positions (an error is sent as its number alone):
+// (the face reads it in place as wx[i], so these positions are its variable names: keep them in step)
 //  0 ts  1 t  2 c  3 h  4 fl  5 ws  6 wb  7 g  8 cl  9 vis  10 r  11 uv  12 hi  13 lo  14 pc
 //  15 n3t  16 n3c  17 n3p  18 tmh  19 tml  20 tmc  21 tmp  22 tmd  23 rs  24 uvx  25 rt  26 cp  27 fz  28 sn
 //  29 aq  30 pl  31 pt  32 aqe (air quality error)  33 wet now (1/0); 34 snow (1/0); 35 amount next 12 h (cm snow / mm rain); 23 = time of the next dry/wet change

@@ -14,7 +14,7 @@ module Cfg {
     const THEME = 5;
     const MINUTES = 6;
     const CIRCLE = 7;
-    // 8: retired (was the 2nd time zone; its storage number stays reserved)
+    const ZONE = 8;            // 2nd time zone: 0 Zulu, then UTC-12 .. UTC+14 with the half-hour zones (in order)
     const WX_SOURCE = 9;
     const WX_INTERVAL = 10;
     const COLON = 11;
@@ -29,7 +29,7 @@ module Cfg {
     const R2_VALUE = 20;       // battery %, battery days, Body Battery, stress, notifications, heart rate, resting HR, off
     const R2_RAMP = 21;        // solar, battery, Body Battery, stress, steps goal, intensity goal, HR zone, off, ...
     const R3 = 22;             // line 3: next sun, both sun times, time zone, pressure, high/low, altitude, steps, ...
-    const TIMEFMT = 23;        // watch setting, 24 hours, 12 hours
+    const TIMEFMT = 23;        // watch setting, 24 hours, 12 hours, 12 hours with a leading zero
     const WRIST = 24;          // wrist raise detail bits: 1 = Rows details off, 2 = side-gauge values off, 4 = chart min/max off
     const GAUGE_STYLE = 25;    // side gauges: 0 bar (Enduro style), 1 blocks
     const CD_DAY = 26;         // countdown target date and time
@@ -38,7 +38,9 @@ module Cfg {
     const CD_TIME = 29;        // option n = n * 15 minutes after midnight
     const INT_GOAL = 30;       // daily intensity goal: 0 auto (weekly goal / 7), then 15, 20, 30, 45, 60, 90 min
     const BIG = 31;            // Chart layout "Big text" (Chart shows option 25): which line-3 metric, same list
-    const COUNT = 32;
+    const SECS = 32;           // the rail: 0 seconds after a wrist raise, 1 daylight, 2 the day, 3..16 the line 2
+                               // bar's readings (without its Off), 17 off
+    const COUNT = 33;
 
     // row metrics (Rows layout)
     const RW_STEPS = 0;
@@ -121,15 +123,20 @@ module Cfg {
 
     // weather update intervals in minutes, matching the WX_INTERVAL options
     const WX_MINUTES = [ 15, 20, 30, 45, 60, 5, 10 ]b;        // options 5 and 6 appended; shown in order of minutes
-    const L1 = [ 3, 4, 5, 6, 10, 11, 13, 15, 16, 18, 21, 25, 26, 27, 33, 34 ]b;    // line 1 text options 3.. -> line-3 metric
+    const L1 = [ 3, 4, 5, 6, 10, 11, 13, 15, 16, 18, 21, 25, 26, 27, 33, 34, 48 ]b;    // line 1 text options 3.. -> line-3 metric
 
-    const DEFAULTS = [ 0, 0, 0, 1, 2, 0, 0, 0, 0, 1, 0, 2, 1, 0, 1, 1, 0, 12, 1, 0, 0, 0, 47, 0, 7, 1, 24, 11, 0, 36, 0, 4 ]b;
-    const COUNTS = [ 8, 7, 18, 18, 18, 2, 4, 17, 1, 2, 7, 3, 2, 17, 17, 49, 49, 49, 26, 19, 8, 15, 48, 3, 8, 2, 31, 12, 21, 96, 7, 48 ]b;
+    const DEFAULTS = [ 0, 0, 0, 1, 2, 0, 0, 0, 0, 1, 2, 2, 1, 0, 1, 1, 0, 12, 1, 0, 0, 0, 47, 0, 7, 1, 24, 11, 0, 36, 0, 4, 0 ]b;
+    const COUNTS = [ 8, 7, 18, 18, 18, 2, 4, 17, 37, 2, 7, 3, 2, 17, 17, 49, 49, 49, 26, 20, 8, 15, 49, 4, 8, 2, 31, 12, 21, 96, 7, 49, 18 ]b;
 
     // (the menu's groups live in SettingsMenu.mc, so they take memory only while the menu is open)
 
     function get(i) {
-        var v = Application.Properties.getValue("k" + i);         // storage names: k0 ... k31
+        var v = null;
+        try {
+            v = Application.Properties.getValue("k" + i);         // storage names: k0 ... k32
+        } catch (e) {
+            // right after a store install the settings may not be on the watch yet: the defaults
+        }
         if (v instanceof Lang.Number && v >= 0 && v < COUNTS[i]) {
             return v;
         }

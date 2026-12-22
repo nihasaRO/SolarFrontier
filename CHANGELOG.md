@@ -2,6 +2,43 @@
 
 Store numbers and these build numbers may differ; each release here notes the build.
 
+## 1.9.26
+
+The rail under row 2 can carry one reading (new setting "Rail shows", Layout & look): the seconds after a wrist raise (default: a 3 px bar fills over the minute, dots for the rest, then the plain line again), daylight gone (sunrise to sunset; dots at night), the day's progress, or one of the line 2 bar's readings (a 1 px line, dots for the rest), or Off. Stored as k32, appended, so no other setting changes.
+
+## 1.9.25
+
+Line 3 sits centred between the rail and the time (8 px either side; it was 6 above and 10 below), and the warning box has an even 2 px above and below the text and 3 px at the sides (it had 3 above and 1 below). Thanks to the user who spotted it. Also centred: Big text on the chart's band (2 px lower), and NO DATA / NO GPS / ERR in the circle in the temperature's place (2 px lower). In 12-hour time without a leading zero, a one-digit hour (1:38, 8:12) is centred on its digits instead of keeping the colon in the middle.
+
+## 1.9.24
+
+Battery: new installs update the weather every 30 minutes instead of 15 (existing settings are kept).
+Steadier: when the sun times are recalculated inside a redraw (after 6 hours without a wrist raise or a sleep change), the position lookup now holds one large system object at a time instead of three; with less memory free this could run out of memory.
+Easier settings: in the Garmin Connect app the settings are listed in screen order under 10 headings (Layout & look, Top lines, Circle, Time, Side gauges, Chart layout, Rows layout, Weather, Countdown, Goals), with clearer titles ("Wrist raise extra values", "Column 1 (left)", "Big text (if Chart = Big)"); the watch menu uses the same 10 groups. The left side gauge moved 2 px in from the bezel, matching the right one. No stored value or option number changed. (Connect IQ's settings groups were tried and left out: the phone app showed no settings with them.)
+
+## 1.9.23
+
+Context warnings stand out: storms, gusts, fog, ice, heat, windchill, high UV, poor air, a cold front, falling pressure and the snow line are drawn in a filled box (line 3 and big text); everyday messages (dry/wet change, light, sun, tomorrow) stay plain.
+Low battery: under 15 % the battery icon and number are inverted.
+Lighter code: the feature checks for other watch models are gone (the face targets only the Instinct 3 Solar 45 mm; see README, "Adding a watch model"), and the saved-data reads share one helper.
+
+## 1.9.22
+
+The date on line 1 is easier to read in every format: numbers in the bold font, words in the small one, as the default (28.11, 11/28, 28 NOV, NOV 28, W48, DAY 332).
+The first weather after installing arrives right away again (the 1.9.21 wait did not prevent the install crash, which comes from the watch's firmware: Garmin CIQQA-4281).
+
+## 1.9.21
+
+Steadier first start after a store install: the first weather fetch waits about 90 seconds (to the next minute), and a settings read that fails before the settings reach the watch falls back to the defaults.
+
+## 1.9.20
+
+Columns and rows set to Off no longer leave a gap: the ones in use are centred (2 columns at 52/124 with one divider, 1 column centred; 2 rows 7 px lower, 1 row 15 px lower). The weather summary is read in place (one array instead of 39 copies). A 2nd time zone is back (line 1, line 3, big text): Zulu ("Z 07:12", always 24-hour) or a fixed UTC offset from -12 to +14, including the half-hour zones ("+3 10:12"); it does not follow daylight saving.
+
+## 1.9.19
+
+Time format "12 hours, 09:05" (a leading zero in 12-hour time). Chart history read in fixed windows (30 minutes, or exactly 1, 3 or 4 hours), newest first, stopping at samples the chart already has (at most 600 per read): some firmware stops the app when the stress history is asked for an odd number of seconds.
+
 ## 1.9.18
 
 Context: a cold front within 3 hours by day (5° colder or more), tomorrow's high from 17:00 when it is 8° away from today's, the snow line (about 300 m below the freezing level, shown while it rains and when it is less than 800 m above you), and storm signs (more than 3 hPa lost in 3 hours, read at wrist raise). Wrist-raise gauge values in the Rows layout too. The chart is rebuilt about 3 seconds after a menu, not at the next sleep.
