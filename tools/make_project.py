@@ -12,11 +12,23 @@ TOOLS = os.path.dirname(os.path.abspath(__file__))
 PROJ = os.path.dirname(TOOLS)
 fonts = assets.all_fonts()
 fdir = os.path.join(PROJ, "resources", "fonts")
-for key, name in (("small", "small"), ("big", "big"), ("mid", "mid"), ("med", "med"), ("time", "time"),
-                  ("timeo", "time_outline"), ("data", "data"), ("tiny", "tiny")):
-    # a Modified Version of Saira Semi Condensed (OFL): it may not use the Reserved Font Name "Saira"
-    assets.write_bmfont(fonts[key], name, fdir, "Solar Frontier Pixel " + name)
-assets.write_icon_font(fdir, "icons")
+PAGES = ("med", "mid", "data", "tiny", "time")            # page k: characters 20480 + 256 * k + code (glyphs() in the view)
+paged = lambda key, k: {chr(20480 + 256 * k + ord(ch)): g for ch, g in fonts[key]["glyphs"].items()}
+# One font for nearly everything: every font resource costs the face 0.3 kB of memory and more, a glyph costs none.
+one = dict(fonts["small"]["glyphs"])
+assert max(map(ord, one)) < 192
+one.update(assets.icon_glyphs())
+for k, key in enumerate(PAGES):
+    one.update(paged(key, k))
+for old in os.listdir(fdir):
+    os.remove(os.path.join(fdir, old))
+# a Modified Version of Saira Semi Condensed (OFL): it may not use the Reserved Font Name "Saira"
+# The watch cuts glyphs off at the font's line height, so the shared font has the time digits' height (41 of 42 rows).
+one = {"base": fonts["time"]["base"], "line": fonts["time"]["line"], "glyphs": dict(sorted(one.items()))}
+assert all(g is None or yo + g.size[1] <= one["line"] for g, xo, yo, adv in one["glyphs"].values())
+for f, name in ((one, "small"), (fonts["big"], "big"),
+                (dict(fonts["timeo"], glyphs=paged("timeo", 4)), "time_outline")):
+    assets.write_bmfont(f, name, fdir, "Solar Frontier Pixel " + name)
 # which icon goes with which option (None = no icon); index = option index
 ICON_TABLES = {
     "ROW": ["I_STEPS", "I_RUN", "I_HEART", "I_BOLT", "F_ZIG", "F_STAIRS", "F_BATT", "G_SOLAR", "G_MOVE", "I_SUNHZ", None,
@@ -26,12 +38,10 @@ ICON_TABLES = {
     "GAUGE": ["G_STRESS", "I_BOLT", "G_BATT", "G_SOLAR", "G_STEPS", "G_INT", "G_FLOORS", "G_MOVE", "G_DAY", None,
               "F_DROP", "N_UMBRELLA", "N_CLOUD", "N_MOON", "N_UV", "G_INT", "N_AIR"],
     "FIELD": ["I_STEPS", "I_RUN", "F_WEEK", "F_FLAME", "F_DIST", "F_STAIRS", "F_MOUNT", "F_BARO", "F_MAIL", "F_BATT", "I_BOLT", "F_ZIG"],
-    "COL": [None, "N_UMBRELLA", "F_DROP", "N_THERMO", "N_DEW", "N_THERMO", "N_HEART_O", "N_LUNGS", "F_MOUNT", "N_STAIRS_D", "F_WEEK", "N_GUST", "N_CLOUD", "N_EYE", "N_RAIN", None, "N_UV", "N_MOON", "I_STEPS", "N_THERMO", "F_BARO", "N_MOON", "N_GUST", "N_UMBRELLA", "N_AIR", "I_BOLT", "N_THERMO", "N_UV", "N_RAIN", "N_STAIRS_D", "N_POLLEN", "N_FREEZE", "N_SNOW", "N_STAIRS_D", "N_GUST"],
+    "COL": [None, "N_UMBRELLA", "F_DROP", "N_THERMO", "N_DEW", "N_THERMO", "N_HEART_O", "N_LUNGS", "F_MOUNT", "N_STAIRS_D", "F_WEEK", "N_GUST", "N_CLOUD", "N_EYE", "N_RAIN", None, "N_UV", "N_MOON", "I_STEPS", "N_THERMO", "F_BARO", "N_MOON", "N_GUST", "N_UMBRELLA", "N_AIR", "I_BOLT", "N_THERMO", "N_UV", "N_RAIN", "N_STAIRS_D", "N_POLLEN", "N_FREEZE", "N_SNOW", "N_STAIRS_D", "N_GUST", "N_RECOVER"],
 }
 assets.emit_icon_module(os.path.join(PROJ, "source", "Ic.mc"), ICON_TABLES)
 print("time ink:", assets.time_ink_module(fonts["time"], os.path.join(PROJ, "source", "TimeInk.mc")))
-jdir = os.path.join(PROJ, "resources", "jsonData")
-os.makedirs(jdir, exist_ok=True)
 text = json.load(open(os.path.join(TOOLS, "settings_text.json")))
 
 
@@ -45,62 +55,112 @@ def display_order(i):
     if title == "Update every":
         return sorted(range(len(opts)), key=lambda j: int(opts[j].split()[0]))
     return list(range(len(opts)))
-# Menu texts in small pieces: each option list is split into chunks of CHUNK options, so the watch never has to
-# find one large block of memory for a list (memory is fragmented while the settings menu is open). Identical
-# lists (the three columns, line 3 and big text, both gauges, the three rows) share their chunks. A list chunk is
-# one text: per option the stored value (two digits), the label's length (two digits), then the label; the watch
-# steps over these lengths (no searching). Countdown day / year / time are computed on the watch ("day" ...).
-CHUNK = 16
+# Menu texts. An option list is one text: per option the stored value (two digits), the label's length (two digits), then
+# the label; the watch steps over these lengths (no searching). Identical lists (the three columns, line 3 and big text,
+# both gauges, the three rows) are stored once. The countdown time is computed on the watch ("time").
 lists, list_of, idx = [], {}, []
 for i, (title, opts) in enumerate(zip(text["t"], text["o"])):
     spec = {"Countdown time": "time"}.get(title)                 # day and year: ordinary lists
     if spec:
-        pieces = (spec,)
+        pieces = ()
     else:
         assert len(opts) <= 100 and all(0 < len(o) <= 99 and o.isascii() for o in opts)
         order = display_order(i)
-        entries = ["%02d%02d" % (j, len(opts[j])) + opts[j] for j in order]
-        pieces = tuple("".join(entries[k:k + CHUNK]) for k in range(0, len(entries), CHUNK))
+        pieces = tuple("%02d%02d" % (j, len(opts[j])) + opts[j] for j in order)
     if pieces not in list_of:
         list_of[pieces] = len(lists)
         lists.append(pieces)
     idx.append(list_of[pieces])
 assert len(lists) < 100
-# small single-chunk lists (up to SMALL characters) go into one shared resource
-SMALL = 130
-small = [c for c, pieces in enumerate(lists) if len(pieces) == 1 and len(pieces[0]) <= SMALL]
-small_of = {c: k for k, c in enumerate(small)}
-big = [c for c in range(len(lists)) if c not in small_of]
-big_of = {c: k for k, c in enumerate(big)}
-with open(os.path.join(jdir, "jsonData.xml"), "w", newline="\n") as fh:
-    fh.write("<resources>\n")
-    # one resource per larger list (an array of its chunks); the small single-chunk lists are kept together in
-    # one resource "S" (an array of lists), so the code needs one resource reference for all of them
-    for c, pieces in enumerate(lists):
-        if c not in small_of:
-            fh.write(f'    <jsonData id="L{c}">{escape(json.dumps(list(pieces), separators=(",", ":")))}</jsonData>\n')
-    fh.write(f'    <jsonData id="S">{escape(json.dumps([list(lists[c]) for c in small], separators=(",", ":")))}</jsonData>\n')
-    fh.write(f'    <jsonData id="T">{escape(json.dumps(text["t"], separators=(",", ":")))}</jsonData>\n')
-    fh.write(f'    <jsonData id="G">{escape(json.dumps(text["g"], separators=(",", ":")))}</jsonData>\n')
-    fh.write("</resources>\n")
+# All lists, one after the other, are cut into pages of up to PAGE characters, between two options: the menu loads one
+# page at a time, only to look up one label, and lets it go at once. Plain text, not JSON (unpacking takes 3 times its
+# size), and no page is large: the open menu is the face's highest memory peak, the same in every setup. A page costs
+# 45 bytes all the time.
+PAGE = 600
+pages, first = [""], []
+count = [0]                                                  # options in each page
+for l in lists:
+    for k, entry in enumerate(l):
+        if len(pages[-1]) + len(entry) > PAGE:
+            pages.append("")
+            count.append(0)
+        if k == 0:
+            first.append((len(pages) - 1, count[-1]))
+        pages[-1] += entry
+        count[-1] += 1
+    if not l:
+        first.append((0, 0))
+labels = lambda words: "".join("%02d" % len(w) + w for w in words)
+menu = {f"L{k}": p for k, p in enumerate(pages)}
+menu.update(LT=labels(text["t"]), LG=labels(text["g"]))
+assert max(map(len, menu.values())) <= PAGE and not any("  " in m or m != m.strip() for m in menu.values())
+with open(os.path.join(PROJ, "resources", "strings", "menu.xml"), "w", newline="\n") as fh:
+    fh.write("<strings>\n" + "".join(f'    <string id="{k}" translatable="false">{escape(m)}</string>\n' for k, m in menu.items()) + "</strings>\n")
+
+# ---- prayer times and religious calendars (tools/faith_data.json): two plain texts, read only while the day's times are
+# worked out. Plain text costs 1 byte per character; the same as JSON took about 3 times that while it was read.
+faith = json.load(open(os.path.join(TOOLS, "faith_data.json")))
+names, events, sel, fajr, isha, rahu, periods = faith["FE"]
+num = lambda v: "%04d" % (v + 2000)
+HEAD, EV = 16 * len(sel), 21
+start = [HEAD + 7]
+for ev in events:
+    start.append(start[-1] + len(ev) // 5 * EV)
+fe = "".join(num(start[c]) + num(start[c + 1]) + num(a) + num(b) for c, a, b in zip(sel, fajr, isha)) + "".join(map(str, rahu))
+for ev in events:
+    for k in range(0, len(ev), 5):
+        nm, kind, a, b, w = ev[k:k + 5]
+        assert len(names[nm]) <= 7
+        fe += (names[nm] + ",").ljust(8, ",") + str(kind) + num(a) + num(b) + num(w)
+assert len(fe) == start[-1]
+assert "for (var i = %d; i < r.length(); i += 10)" % len(fe) in open(os.path.join(PROJ, "source", "SolarFrontierView.mc")).read()
+fe += "".join(str(periods[k + 3]) + str(periods[k]) + num(periods[k + 1]) + num(periods[k + 2]) for k in range(0, len(periods), 4))
+hij, jew, hb, jb, base = faith["FD"]
+nib = lambda bits: "".join("%X%X" % (b & 15, b >> 4) for b in bits)
+fd = "".join((m + ",").ljust(11, ",") for m in hij + jew) + nib(hb) + nib(jb)
+assert len(hij) == 12 and len(jew) == 14 and len(nib(hb)) == 46 and base == [20620, 20708] and all(len(m) <= 10 for m in hij + jew)
+with open(os.path.join(PROJ, "resources", "strings", "faith.xml"), "w", newline="\n") as fh:
+    fh.write(f'<strings>\n    <string id="FE" translatable="false">{fe}</string>\n    <string id="FD" translatable="false">{fd}</string>\n</strings>\n')
+print("prayer tables:", len(fe), "and", len(fd), "characters")
 n = len(text["t"])
-assert CHUNK == 16, "the watch menu reads 16 options per chunk"
 with open(os.path.join(PROJ, "source", "SetText.mc"), "w", newline="\n") as fh:
-    fh.write("// Generated by tools/make_project.py: the settings menu's texts, as lists of small chunks (16 options each).\n")
-    fh.write("import Toybox.Lang;\nimport Toybox.WatchUi;\n\nmodule SetText {\n")
-    # the tables are built inside list() (only while the menu is open), not kept as module constants in memory
-    fh.write("    // setting i's options: an array of chunks (a computed list like \"day\" is one chunk). Per setting (identical\n")
-    fh.write("    // lists shared): below 100 a list resource, from 100 an entry of S. Built here, so no table stays in memory.\n")
-    fh.write("    function list(i) as Lang.Array {\n")
-    fh.write("        var t = [ " + ", ".join(str(100 + small_of[a] if a in small_of else big_of[a]) for a in idx) + " ]b;\n")
-    fh.write("        var x = t[i];\n        if (x >= 100) {\n")
-    fh.write("            return (WatchUi.loadResource(Rez.JsonData.S) as Lang.Array)[x - 100] as Lang.Array;\n        }\n")
-    fh.write("        var ids = [ " + ", ".join(f"Rez.JsonData.L{c}" for c in big) + " ];\n")
-    fh.write("        return WatchUi.loadResource(ids[x]) as Lang.Array;\n    }\n\n")
-    fh.write("    function title(i) as Lang.String {\n        return (WatchUi.loadResource(Rez.JsonData.T) as Lang.Array)[i] as Lang.String;\n    }\n\n")
-    fh.write("    function group(g) as Lang.String {\n        return (WatchUi.loadResource(Rez.JsonData.G) as Lang.Array)[g] as Lang.String;\n    }\n}\n")
-chunk_texts = [c for pieces in lists for c in pieces]
-print("menu texts:", len(lists), "lists in", len(chunk_texts), "chunks, largest", max(len(c) for c in chunk_texts), "characters")
+    fh.write("""// Generated by tools/make_project.py: the settings menu's texts, loaded only while the menu needs them.
+import Toybox.Lang;
+import Toybox.WatchUi;
+
+module SetText {
+    // Page p of the option lists (tools/make_project.py).
+    function page(p) as Lang.String {
+        var ids = [ %s ];
+        return WatchUi.loadResource(ids[p]) as Lang.String;
+    }
+
+    // Where setting i's list starts (identical lists are shared): its page, and the options before it on that page.
+    // Built here, so no table stays in memory.
+    function start(i) as Lang.Array {
+        return [ [ %s ]b[i], [ %s ]b[i] ];
+    }
+
+    // The n-th label of a text of labels, each after its length (two digits).
+    function label(id, n) as Lang.String {
+        var s = WatchUi.loadResource(id) as Lang.String;
+        var at = 2;
+        for (var j = 0; j < n; j += 1) {
+            at += 2 + s.substring(at - 2, at).toNumber();
+        }
+        return s.substring(at, at + s.substring(at - 2, at).toNumber()) as Lang.String;
+    }
+
+    function title(i) as Lang.String {
+        return label(Rez.Strings.LT, i);
+    }
+
+    function group(g) as Lang.String {
+        return label(Rez.Strings.LG, g);
+    }
+}
+""" % (", ".join(f"Rez.Strings.L{k}" for k in range(len(pages))), ", ".join(str(first[a][0]) for a in idx), ", ".join(str(first[a][1]) for a in idx)))
+print("menu texts:", len(lists), "lists in", len(pages), "pages, largest", max(map(len, menu.values())), "characters")
 
 # ---- phone settings (Garmin Connect app): properties with defaults, the setting list, its strings
 cfg_src = open(os.path.join(PROJ, "source", "Settings.mc")).read()
@@ -108,8 +168,9 @@ menu_src = open(os.path.join(PROJ, "source", "SettingsMenu.mc")).read()
 keys = [f"k{i}" for i in range(len(text["t"]))]          # storage names are computed on the watch: "k" + index
 defaults = list(map(int, re.findall(r"\d+", re.search(r"DEFAULTS = \[(.*?)\]b?;", cfg_src, re.S).group(1))))
 group_titles = text["g"]
-groups = [list(map(int, re.findall(r"\d+", grp))) for grp in re.findall(r"\[([^\[\]]*)\]", re.search(r"mGroups = \[(.*?)\];", menu_src, re.S).group(1))]
-order = [i for grp in groups for i in grp]
+order, cuts = (list(map(int, re.findall(r"\d+", re.search(name + r" = \[(.*?)\]b;", menu_src, re.S).group(1)))) for name in ("mItems", "mStarts"))
+groups = [order[a:b] for a, b in zip(cuts, cuts[1:])]
+assert cuts[0] == 0 and cuts[-1] == len(order)
 assert len(group_titles) == len(groups) == len(text["gd"])
 assert len(set(order)) == len(order) and set(order) <= set(range(len(keys)))   # a setting outside every group is
                                                      # retired: its storage number stays reserved, no menu, no phone entry

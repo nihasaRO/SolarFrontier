@@ -2,9 +2,9 @@ import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// On-watch settings: all 33 settings and every option, in one view with three levels (groups, the settings of a
+// On-watch settings: all settings and every option, in one view with three levels (groups, the settings of a
 // group with their current values, the options of one setting). No stacked menus and no stored label cache:
-// at most one setting's option list is loaded at a time, and only while it is shown.
+// one page of labels is loaded at a time, only to look one up.
 // UP/DOWN move, GPS opens or saves, BACK cancels or goes up; BACK at the top lets the watch close the settings.
 // Based on the compact design suggested in the ChatGPT review (Build 3).
 class MenuView extends WatchUi.View {
@@ -17,33 +17,29 @@ class MenuView extends WatchUi.View {
     private var mStored = 0;     // the stored value of the highlighted option
     private var mSaved = 0;      // the setting's value when it was shown or opened
     private var mHour = -1;      // countdown time: the chosen hour while picking the minutes, -1 while picking hours
-    private var mOptions;        // the shown setting's option list, only while needed
     private var mHead = "SETTINGS";
     private var mEntry = "";
     private var mValue = "";     // level 1: the current value; level 2: CURRENT when it is the stored one
-    private var mGroups;         // the settings grouped by theme, only while the menu exists
+    private var mItems;          // the settings grouped by theme, only while the menu exists
+    private var mStarts;         // where each group starts in mItems, and the end
 
     function initialize(face) {
         View.initialize();
         mFace = face;
         // Settings grouped by theme, in screen order. The menu lists the group titles; the Garmin Connect app shows
         // the same groups as sub-pages with a description (tools/make_project.py reads this list).
-        mGroups = [ [ 12, 5, 6, 11, 25, 24, 32 ]b, [ 0, 19, 1, 20, 21, 22 ]b, [ 7 ]b, [ 23, 8 ]b, [ 13, 14 ]b,
-                    [ 15, 16, 17, 18, 31 ]b, [ 2, 3, 4 ]b, [ 9, 10 ]b, [ 26, 27, 28, 29 ]b, [ 30 ]b ];
+        mItems = [ 12, 5, 6, 11, 25, 24, 32,  0, 19, 1, 20, 21, 22,  7,  23, 8,  13, 14,
+                   15, 16, 17, 18, 31,  2, 3, 4,  9, 10,  26, 27, 28, 29,  30,  33 ]b;
+        mStarts = [ 0, 7, 13, 14, 16, 18, 23, 26, 28, 32, 33, 34 ]b;
         show();
     }
 
-    private function items() {
-        return mGroups[mGroup] as Lang.ByteArray;
-    }
-
-
     private function count() {
         if (mLevel == 0) {
-            return mGroups.size();
+            return mStarts.size() - 1;
         }
         if (mLevel == 1) {
-            return items().size();
+            return mStarts[mGroup + 1] - mStarts[mGroup];
         }
         if (mKey == Cfg.CD_TIME) {
             return (mHour < 0) ? 24 : 4;           // hours, then quarter hours
@@ -63,54 +59,47 @@ class MenuView extends WatchUi.View {
         show();
     }
 
-    // The label of option position p (sets mStored). A packed entry is two digits of stored value, two digits of
-    // label length, then the label; the lists are chunks of up to 16 entries in the phone settings' order.
-    private function readOption(p) as Void {
-        mStored = p;
+    // Finds option position p, or (p -1) the option with the stored value v; sets mStored and mEntry, returns the
+    // position. An option is two digits of stored value, two digits of label length, then the label, in the phone
+    // settings' order; a list may run on into the next page. One page is loaded at a time, and none is kept.
+    private function find(p, v) {
         if (mKey == Cfg.CD_TIME) {
+            if (p < 0) {
+                p = v / 4;
+            }
             var h = (mHour < 0) ? p : mHour;
             var q = (mHour < 0) ? mSaved % 4 : p;
             mStored = h * 4 + q;
             mEntry = h.format("%02d") + ":" + (q * 15).format("%02d");
-        } else {
-            var s = mOptions[p / 16] as Lang.String;
-            var at = 0;
-            for (var j = 0; j < p % 16; j += 1) {
-                at += 4 + s.substring(at + 2, at + 4).toNumber();
+            return p;
+        }
+        var from = SetText.start(mKey);
+        var page = from[0];
+        var s = SetText.page(page);
+        var at = 0;
+        for (var pos = -from[1]; pos < Cfg.COUNTS[mKey]; pos += 1) {
+            if (at >= s.length()) {
+                s = null;                          // never two pages at once
+                page += 1;
+                s = SetText.page(page);
+                at = 0;
             }
+            var len = s.substring(at + 2, at + 4).toNumber();
             mStored = s.substring(at, at + 2).toNumber();
-            mEntry = s.substring(at + 4, at + 4 + s.substring(at + 2, at + 4).toNumber());
-        }
-    }
-
-    // The position of the stored value in the shown list, in one pass.
-    private function savedPosition() {
-        if (mKey == Cfg.CD_TIME) {
-            return mSaved / 4;
-        }
-        var pos = 0;
-        for (var c = 0; c < mOptions.size(); c += 1) {
-            var s = mOptions[c] as Lang.String;
-            var at = 0;
-            while (at + 4 <= s.length()) {
-                if (s.substring(at, at + 2).toNumber() == mSaved) {
-                    return pos;
-                }
-                at += 4 + s.substring(at + 2, at + 4).toNumber();
-                pos += 1;
+            if (pos >= 0 && (pos == p || mStored == v)) {
+                mEntry = s.substring(at + 4, at + 4 + len);
+                return pos;
             }
+            at += 4 + len;
         }
         return 0;
     }
 
-    // Opens the setting at the current item: its stored value and, for a list, its options.
+    // Opens the setting at the current item: its stored value.
     private function open() as Void {
-        mKey = items()[mItem];
+        mKey = mItems[mStarts[mGroup] + mItem];
         mSaved = Cfg.get(mKey);
         mHour = -1;
-        if (mKey != Cfg.CD_TIME) {
-            mOptions = SetText.list(mKey);
-        }
     }
 
     private function show() as Void {
@@ -121,12 +110,11 @@ class MenuView extends WatchUi.View {
         } else if (mLevel == 1) {
             mHead = SetText.group(mGroup);
             open();
-            readOption(savedPosition());
-            mOptions = null;                       // only the label is kept
+            find(-1, mSaved);
             mValue = mEntry;
             mEntry = SetText.title(mKey);
         } else {
-            readOption(mOption);
+            find(mOption, -1);
             if (mStored == mSaved) {
                 mValue = "CURRENT";
             }
@@ -141,14 +129,13 @@ class MenuView extends WatchUi.View {
         } else if (mLevel == 1) {
             open();
             mHead = SetText.title(mKey);
-            mOption = savedPosition();
+            mOption = find(-1, mSaved);
             mLevel = 2;
         } else if (mKey == Cfg.CD_TIME && mHour < 0) {
             mHour = mOption;                       // hour chosen: now the minutes
             mOption = mSaved % 4;
         } else {
             Cfg.set(mKey, mStored);
-            mOptions = null;
             mLevel = 1;
         }
         show();
@@ -160,7 +147,6 @@ class MenuView extends WatchUi.View {
             return false;
         }
         if (mLevel == 2) {
-            mOptions = null;
             mLevel = 1;
         } else {
             mLevel = 0;
@@ -170,7 +156,6 @@ class MenuView extends WatchUi.View {
     }
 
     function onHide() as Void {
-        mOptions = null;
         mEntry = "";
         mHead = "";
         mValue = "";

@@ -49,7 +49,7 @@ Same order on the watch (hold MENU > Watch Face > Customize > Settings) and in t
 | Line 1 date format | **TUE 06**, 06 OCT, OCT 06, 06.10, Week number, Day of year, 10/06 |
 | Line 2 number | Heart rate bpm, Resting HR bpm, Body Battery, Stress, **Battery %**, Battery days left, Notifications, Off |
 | Line 2 bar | Steps vs goal, Intensity min/day, Intensity min/week, Heart rate zone, Body Battery, Stress, Humidity %, Rain chance %, Cloud cover %, UV index, Air quality, **Solar intensity**, Moon lit %, Battery %, Off |
-| Line 3 | Steps, Steps to goal, Descended m/ft today, Breaths/minute, ... (49 options) |
+| Line 3 | Steps, Steps to goal, Descended m/ft today, Breaths/minute, ... (54 options) |
 
 **Circle**
 
@@ -75,11 +75,11 @@ Same order on the watch (hold MENU > Watch Face > Customize > Settings) and in t
 
 | Setting | Options |
 |---|---|
-| Column 1 (left) | Steps, Steps to goal, Distance km/mi, Calories kcal, ... (49 options) |
-| Column 2 (middle) | **Steps**, Steps to goal, Distance km/mi, Calories kcal, ... (49 options) |
-| Column 3 (right) | Steps, Steps to goal, Distance km/mi, Calories kcal, ... (49 options) |
+| Column 1 (left) | Steps, Steps to goal, Distance km/mi, Calories kcal, ... (50 options) |
+| Column 2 (middle) | **Steps**, Steps to goal, Distance km/mi, Calories kcal, ... (50 options) |
+| Column 3 (right) | Steps, Steps to goal, Distance km/mi, Calories kcal, ... (50 options) |
 | Chart (or big text) | Heart rate, 1 h, **Heart rate, 3 h**, Heart rate, 4 h, Stress, 1 h, Stress, 3 h, Stress, 4 h, Body Battery, 1 h, Body Battery, 3 h, Body Battery, 4 h, Pressure, 1 h, Pressure, 3 h, Pressure, 4 h, Altitude, 1 h, Altitude, 3 h, Altitude, 4 h, Watch temp, 1 h, Watch temp, 3 h, Watch temp, 4 h, Pulse Ox, 1 h, Pulse Ox, 3 h, Pulse Ox, 4 h, Solar (live), 1 h, Solar (live), 3 h, Solar (live), 4 h, Off, Big text |
-| Big text (if Chart = Big) | Steps, Steps to goal, Descended m/ft today, Breaths/minute, ... (49 options) |
+| Big text (if Chart = Big) | Steps, Steps to goal, Descended m/ft today, Breaths/minute, ... (54 options) |
 
 **Rows layout**
 
@@ -113,6 +113,14 @@ Same order on the watch (hold MENU > Watch Face > Customize > Settings) and in t
 
 Line 1 can show the date, the thunderstorm forecast (with a storm-icon glyph: "[storm]16:00", "NO STORM") or one of 16 short metrics (only those that fit its ~73 px); the icon is left out when both don't fit. Wrist raise extra values switches three things independently: the Rows layout's percent of goal and heart-rate zone ("Rows"), the Chart layout's side-gauge values ("gauges") and its chart range ("chart"). With "chart" on, the chart shows its lowest value (left edge) and highest value (right edge) in its unit, in the space beside it. Open-Meteo can update every 5 to 60 minutes (new installs: 30); shorter intervals use more battery. **Rail shows** turns the line under row 2 into a gauge: the seconds after a wrist raise (a 3 px bar filling over the minute, about 2 seconds per dot; the default), daylight gone (sunrise to sunset, dots at night), the day's progress, or one of the line 2 bar's readings (a 1 px line), or Off (the plain line).
 
+**Prayer times**
+
+| Setting | Options |
+|---|---|
+| Tradition (beta) | **Off**, Catholic: Angelus, Orthodox: fast days, Orthodox: old calendar, Hindu: Rahu Kaal, Jewish: zmanim, Muslim: World League, ISNA, Umm al-Qura, Egypt, Karachi, France 12, Indonesia 20; with the later Hanafi Asr: Karachi, ISNA, World League |
+
+Pick the tradition, then choose "Prayer times (beta)" on Line 3, in Big text or in the Circle ("Religious date (beta)" on Line 3 or in Big text). Times are calculated from the watch's last position and can differ by a few minutes from a printed local timetable, which goes first. They are for orientation, not a ruling: local custom (candle lighting other than 18 minutes before sunset, holiday candle lighting, Ramadan start by sighting, wine/oil/fish days) is not included.
+
 ## Mountain metrics
 
 **Freezing margin** (0° with an up triangle: the freezing level is that far above you; down triangle: you are already above it; from the forecast freezing level and the watch's altitude) and **Feels + wind** (feels-like temperature and wind speed together). Available in line 3 and as big text.
@@ -125,7 +133,7 @@ Line 1 can show the date, the thunderstorm forecast (with a storm-icon glyph: "[
 
 After a failed fetch (for example ERR503, a busy server), the face retries every 5 minutes until a fetch succeeds, then returns to the chosen interval.
 
-Open-Meteo (default, every 15 minutes; free, no account or key) or Garmin: a background task makes one weather request (current conditions, the next 24 hours, today and tomorrow, and the next hour in 15-minute steps) and, only while air quality, pollen or Context is shown, one air-quality request, at the chosen interval (5 to 60 minutes) while the phone is connected. Every weather value then comes from Open-Meteo; the watch only supplies the position. Weather data by Open-Meteo.com (CC BY 4.0); air quality and pollen from the Copernicus Atmosphere Monitoring Service (CAMS) via Open-Meteo.
+Open-Meteo (default, every 30 minutes on new installs; until its first forecast arrives, Garmin's weather is shown; free, no account or key) or Garmin: a background task makes one weather request (current conditions, the next 24 hours, today and tomorrow, and the next hour in 15-minute steps) and, only while air quality, pollen or Context is shown, one air-quality request, at the chosen interval (5 to 60 minutes) while the phone is connected. Every weather value then comes from Open-Meteo; the watch only supplies the position. Weather data by Open-Meteo.com (CC BY 4.0); air quality and pollen from the Copernicus Atmosphere Monitoring Service (CAMS) via Open-Meteo.
 
 
 **If the weather doesn't show**, the Next 3 Hours and Tomorrow circles show the reason: NO GPS (no position yet: start an outdoor GPS activity for a minute), NO DATA (no forecast yet: wait for the next update), or ERR with a number. Negative numbers are Garmin's communication errors: ERR-104 the watch can't reach the phone (Bluetooth off or Garmin Connect closed), ERR-2 or ERR-300 no answer in time (retried at the next update), ERR-402 or ERR-403 the reply was too large for the watch's memory. Positive numbers come from Open-Meteo: ERR429 too many requests (clears by itself), ERR500 to ERR503 the server is busy (retried after 5 minutes). AIR ERR with a number means the same for the air-quality request. Garmin's weather source gives the current conditions only (temperature, feels-like, today's high and low, rain chance, wind, humidity); Next 3 Hours, Tomorrow and every forecast-based value and Context message need Open-Meteo.
@@ -194,10 +202,10 @@ or the face crashes there. The checks for missing values (null) are unchanged. T
 
 Every store release zip carries the whole `store/` folder, regenerated for that version:
 
-1. Update `store/STORE.md`: the description (under 4,000 characters), "What's new" (the WHAT'S NEW block) and the version history.
+1. Update `store/STORE.md`: the description (under 4,000 characters), "What's new" (the WHAT'S NEW block) and the version history, one short line per version: together under 4,000 characters (details go in CHANGELOG.md).
 2. Regenerate the images: `SAIRA_FONT_DIR=<Saira TTFs> python3 tools/store_images.py` (hero, a day with Context, two themes, your way, the adventure collage, both anatomy images, pick a starting point, raise your wrist, free, what's new, battery, the 125 px icon) and, if the face's look changed, `tools/store_covers_topo.py` for `cover-500.png`. If the face changed, bring `tools/preview.py` in step with the watch first.
 3. Replace `whats-new.png` (`whats_new()` in store_images.py) with the new version's headline feature.
-4. Check the counts on your-way.png and the anatomy images (read from `tools/settings_text.json`) and the "690 options" total (`OPTIONS` in store_images.py, the same number as in the store description).
+4. Check the counts on your-way.png and the anatomy images (read from `tools/settings_text.json`) and the "720 options" total (`OPTIONS` in store_images.py, the same number as in the store description).
 5. The live zip carries the LIVE app id, the beta zip the BETA id (see APP-IDS.md); the store folder is the same in both.
 
 ## Building your own copy

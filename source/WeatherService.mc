@@ -42,12 +42,10 @@ class WeatherService extends System.ServiceDelegate {
             // the value lists are built from the same names the reply is read with, so each name is stored once
             { "latitude" => mLat, "longitude" => mLon, "timeformat" => "unixtime", "timezone" => "auto",
               "wind_speed_unit" => "ms", "forecast_days" => 2, "forecast_hours" => 25, "forecast_minutely_15" => 8,
-              "current" => join([ "temperature_2m", "relative_humidity_2m", "apparent_temperature", "weather_code", "cloud_cover",
-                                  "wind_speed_10m", "wind_direction_10m", "wind_gusts_10m", "visibility", "uv_index" ]),
+              "current" => join(CUR),
               "hourly" => join([ "temperature_2m", "weather_code", "precipitation_probability", "rain", "showers",
                                  "freezing_level_height", "snowfall", "precipitation", "wind_gusts_10m" ]),
-              "daily" => join([ "weather_code", "temperature_2m_max", "temperature_2m_min", "precipitation_probability_max",
-                                "rain_sum", "showers_sum", "uv_index_max" ]),
+              "daily" => join(DAY),
               "minutely_15" => "precipitation,snowfall" },
             {
                 :method => Communications.HTTP_REQUEST_METHOD_GET,
@@ -67,16 +65,11 @@ class WeatherService extends System.ServiceDelegate {
         mResult[0] = Time.now().value();
         var c = d["current"];
         if (c instanceof Lang.Dictionary) {
-            mResult[1] = c["temperature_2m"];
-            mResult[3] = c["relative_humidity_2m"];
-            mResult[4] = c["apparent_temperature"];
-            mResult[2] = cond(c["weather_code"]);
-            mResult[8] = c["cloud_cover"];
-            mResult[5] = c["wind_speed_10m"];
-            mResult[6] = c["wind_direction_10m"];
-            mResult[7] = c["wind_gusts_10m"];
-            mResult[9] = c["visibility"];
-            mResult[11] = c["uv_index"];
+            var ct = [ 1, 3, 4, 2, 8, 5, 6, 7, 9, 11 ]b;  // where each CUR value goes
+            for (var i = 0; i < 10; i += 1) {
+                mResult[ct[i]] = c[CUR[i]];
+            }
+            mResult[2] = cond(mResult[2]);
         }
         var h = d["hourly"];
         var r12 = 0.0;                                   // rain + showers (mm) and snowfall (cm), next 12 hours
@@ -127,14 +120,13 @@ class WeatherService extends System.ServiceDelegate {
         }
         var dl = d["daily"];
         if (dl instanceof Lang.Dictionary) {
-            mResult[12] = at(dl["temperature_2m_max"], 0);
-            mResult[13] = at(dl["temperature_2m_min"], 0);
-            mResult[24] = at(dl["uv_index_max"], 0);
-            mResult[25] = plus(at(dl["rain_sum"], 0), at(dl["showers_sum"], 0));   // rain + showers today, mm
-            mResult[18] = at(dl["temperature_2m_max"], 1);
-            mResult[19] = at(dl["temperature_2m_min"], 1);
-            mResult[20] = cond(at(dl["weather_code"], 1));
-            mResult[21] = at(dl["precipitation_probability_max"], 1);
+            // pairs: DAY name, place in the summary; the first four for today, then four for tomorrow
+            var dt = [ 1, 12, 2, 13, 6, 24, 4, 25, 1, 18, 2, 19, 0, 20, 3, 21 ]b;
+            for (var i = 0; i < 16; i += 2) {
+                mResult[dt[i + 1]] = at(dl[DAY[dt[i]]], i / 8);
+            }
+            mResult[25] = plus(mResult[25], at(dl["showers_sum"], 0));   // rain + showers today, mm
+            mResult[20] = cond(mResult[20]);
             var today = (Time.now().value() + System.getClockTime().timeZoneOffset) / 86400;
             mResult[22] = (today + 1 + 4) % 7;               // 1970-01-01 was a Thursday
         }
@@ -239,13 +231,13 @@ class WeatherService extends System.ServiceDelegate {
                 if (mLon < -50 && mLat > 14 && e != null) {
                     // North America: the US index (0-50 good, -100 moderate, -150 unhealthy for sensitive groups,
                     // -200 unhealthy, -300 very unhealthy, above hazardous), same six levels; flag 4: US words
-                    mResult[29] = (e <= 50) ? 1 : ((e <= 100) ? 2 : ((e <= 150) ? 3 : ((e <= 200) ? 4 : ((e <= 300) ? 5 : 6))));
+                    mResult[29] = level((e + 1) / 2, [ 25, 50, 75, 100, 150 ]b);   // (halved: 300 does not fit in a byte)
                     if (mResult[36] != null) {
                         mResult[36] += 4;
                     }
                 } else {
                     e = c["european_aqi"];               // 0-20 good, 20-40 fair, 40-60 moderate, 60-80 poor, 80-100 very poor, above 100 extremely poor
-                    mResult[29] = (e == null) ? null : ((e < 20) ? 1 : ((e < 40) ? 2 : ((e < 60) ? 3 : ((e < 80) ? 4 : ((e <= 100) ? 5 : 6)))));
+                    mResult[29] = (e == null) ? null : level(e, [ 19, 39, 59, 79, 100 ]b);
                 }
                 // pollen (Europe, in season): the highest level of the six types, and which type it is
                 var best = null;
@@ -272,6 +264,20 @@ class WeatherService extends System.ServiceDelegate {
     }
 
     private const POLLEN = [ "alder_pollen", "birch_pollen", "grass_pollen", "mugwort_pollen", "olive_pollen", "ragweed_pollen" ];
+
+    private const CUR = [ "temperature_2m", "relative_humidity_2m", "apparent_temperature", "weather_code", "cloud_cover",
+                          "wind_speed_10m", "wind_direction_10m", "wind_gusts_10m", "visibility", "uv_index" ];
+    private const DAY = [ "weather_code", "temperature_2m_max", "temperature_2m_min", "precipitation_probability_max",
+                          "rain_sum", "showers_sum", "uv_index_max" ];
+
+    // An index as a level 1..6, from the highest value of levels 1..5.
+    private function level(e, t) {
+        var n = 0;
+        while (n < 5 && e > t[n]) {
+            n += 1;
+        }
+        return n + 1;
+    }
 
     // "a,b,c" from an array of names.
     private function join(a) {

@@ -2,6 +2,61 @@
 
 Store numbers and these build numbers may differ; each release here notes the build.
 
+## 1.10
+
+Store release: the code of beta 9. Everything below down to 1.9.27 (which was not released) is new for users of 1.9.26. Measured in the simulator: 57.5 kB peak with the default setup, 58.5 to 58.7 kB in the heaviest ones after changing a setting on the watch, of 59.9 kB.
+
+## 1.10 (beta 9)
+
+Fixed: a chart whose history could not be read for lack of memory (under 2.5 kB free) stayed blank until the watch next went to sleep; it is tried again two redraws later.
+
+## 1.10 (beta 8)
+
+Memory: the open watch menu was the highest peak (59.5 kB in beta 7), in every setup. Its option lists are now cut into 10 pages of up to 600 characters instead of 7 texts of up to 980; a page is loaded only to look up one label and no list is kept while the menu is open.
+
+## 1.10 (beta 7)
+
+Memory: the watch menu's texts are plain text instead of JSON (unpacking an option list made the highest memory peak, 59.8 kB, when a setting was opened), one text is loaded at a time, and after the menu closes the device settings and sensor values are read at the next redraw, when the menu is gone, instead of beside it.
+
+## 1.10 (beta 6)
+
+Prayer times without a time to show say why: "PRAYER SET UP" (no tradition chosen) or "PRAYER NO GPS" (no position yet) instead of "PRAYER --"; the circle writes TODAY over the Orthodox fast. Jewish times move on at once: Shema and candle lighting are deadlines, so "+5M" after them made no sense.
+Memory: a settings change from the phone frees the old fonts and chart before loading again.
+
+## 1.10 (beta 5)
+
+Fixed: the time and the column values were cut off below 12 px in beta 4 (the shared font had the small text's line height).
+
+## 1.10 (beta 4)
+
+Fixed: out of memory (IQ!) at the first redraw in heavy setups, while the device settings were read. They are now read at start, before the weather and the chart, and a redraw with under 1.5 kB free keeps the last values instead.
+Memory: seven of the nine fonts are now one font. Text in another size uses the same characters moved to that size's page (glyphs() in the view); every glyph is pixel for pixel the same. Only big text and the outlined minutes keep a font of their own.
+The Hanafi Asr is part of the tradition list (Karachi, ISNA and World League with Hanafi Asr) instead of a setting of its own.
+
+## 1.10 (beta 3)
+
+Fixed: out of memory (IQ!) at start in heavy setups with a tradition chosen, while the calendar table was read. The prayer and calendar tables are now two plain texts (965 and 380 characters) instead of JSON, are read before the chart's buffers are created, and are skipped for a minute when under 1.8 kB is free. No change to any time or date.
+
+## 1.10 (beta 2)
+
+Prayer times (beta), off by default: pick one tradition (Catholic: Angelus; Orthodox: fast days, new or old calendar; Hindu: Brahma muhurta and Rahu Kaal; Jewish: zmanim and candle lighting; Muslim: seven calculation methods, Asr standard or Hanafi). The next time shows on line 3, in Big text or in the circle; the Hijri or Hebrew date is a separate option. Everything is calculated on the watch from the last position; the tables are read for a moment when the day's times are worked out (tools/faith_data.json), calendars cover 2026 to 2041.
+Also new on line 3 and in Big text: recovery time, nautical dawn and dusk (BMNT / EENT), position. Recovery time is also a column.
+Memory: the activity data is asked for where a value is needed instead of being held through the whole redraw.
+
+## 1.10 (beta 1)
+
+Memory only, no visible change: the weather reply's current and daily values are read through small tables (the same names the request is built from), the line 3 / column texts share one label-value-unit path, and seven functions with a single caller are merged into it.
+
+## 1.9.27 (beta)
+
+Memory: the device settings and system stats are read at the start of a redraw and released before anything is drawn (readDevice); the peak measured in 1.9.26 was inside the redraw, not while the watch loads the face. The small digits font is loaded only when wrist raise extra values are on. The watch menu's option lists are packed in 6 resources instead of 13. Several small functions merged.
+Battery: the chart reads its history once per bar (every 67, 200 or 267 seconds) instead of every minute; stress, Body Battery, Pulse Ox and the watch temperature are read at most every 5 minutes at wrist raises.
+New installs: until the first Open-Meteo forecast arrives, the face shows Garmin's weather instead of NO DATA (after a failed fetch the circle still shows why). The +3H and tomorrow views still need the forecast.
+Look: the line under row 2 is straight and ends 2 px before the circle, without the short diagonal; the line under the time in the Rows layout is straight too.
+Wording: "RAIN IN 30M" / "DRY IN 3H" instead of "RAIN ~30M" / "DRY ~3H" ("DRY ~3H" could be read as dry for 3 hours, while it means raining now); columns keep "~30M". Durations as "1H20" and "26M" instead of "1:20" and "0:26".
+Context: only messages that ask for action now are boxed (a storm within the hour, gusts of force 8+, snow with gusts, dense fog, freezing rain, extreme air, heat, windchill). High UV, poor air, falling pressure, a cold front, the snow line, later storms and force 7 gusts are plain text.
+Wrist-raise values: the gauge's 25 % tick no longer touches the number (28 read as -28), and the small 1, 4 and 8 are redrawn (the 8 read as a B).
+
 ## 1.9.26
 
 The rail under row 2 can carry one reading (new setting "Rail shows", Layout & look): the seconds after a wrist raise (default: a 3 px bar fills over the minute, dots for the rest, then the plain line again), daylight gone (sunrise to sunset; dots at night), the day's progress, or one of the line 2 bar's readings (a 1 px line, dots for the rest), or Off. Stored as k32, appended, so no other setting changes.

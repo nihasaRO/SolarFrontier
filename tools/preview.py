@@ -122,7 +122,7 @@ GLYPHS = ["G_STRESS", "I_BOLT", "G_BATT", "G_SOLAR", "G_STEPS", "G_INT", "G_FLOO
           "F_DROP", "N_UMBRELLA", "N_CLOUD", "N_MOON", "N_UV", "G_INT", "N_AIR"]
 
 
-def side_gauges(dc, v):
+def side_gauges(dc, v, awake=False):
     """Mirrors drawSideGauges: bar (Enduro style) or 12 blocks, ticks at 25/50/75 %, glyph on top."""
     blocks = v.get("gaugeStyle", 0) == 1
     for left, kind, value in ((True, v.get("gaugeL", 0), v["stress"]), (False, v.get("gaugeR", 1), v["bb"])):
@@ -140,7 +140,7 @@ def side_gauges(dc, v):
             if h:
                 dc.fill(3 if left else 169, 133 - h, 4, h)
         tx = (10 if blocks else 8) if left else (162 if blocks else 164)
-        for q in range(3):
+        for q in range(1 if awake else 0, 3):          # on wrist raise the value replaces the 25 % tick
             ln = 3 if q == 1 else 2
             dc.fill(tx if left else tx + 3 - ln, 121 - 12 * q, ln, 1)
         icon_box(dc, GLYPHS[kind], 2 if left else 163, 73, 11, 9)
@@ -197,13 +197,12 @@ def top_block(dc, F, v, night, slots=None):
         dc.fill(rx + 3 * i, 39 - i, 2, 2 + i) if i < lit else dc.fill(rx + 3 * i, 40, 2, 1)
     rail = v.get("rail")                              # 1.9.26 "Rail shows": None the plain line, else (percent, thick)
     if rail is None:
-        dc.line(14, 47, 101, 47)
+        dc.line(14, 47, 103, 47)
     else:
-        e = 14 + int(rail[0] * 87 / 100)
+        e = 14 + int(rail[0] * 89 / 100)
         dc.fill(14, 46 if rail[1] else 47, e - 13, 3 if rail[1] else 1)
-        for d in range(e + 3 - e % 3, 102, 3):
+        for d in range(e + 3 - e % 3, 104, 3):
             dc.d.point((d, 47), fill=1)
-    dc.line(101, 47, 107, 41)
     if night:
         return
     r3 = sl["row3"]
@@ -232,7 +231,7 @@ def top_block(dc, F, v, night, slots=None):
 
 
 def rows_lower(dc, F, v, awake):
-    dc.line(16, 122, 20, 118); dc.line(20, 118, 156, 118); dc.line(156, 118, 160, 122)
+    dc.line(20, 118, 156, 118)
     rows = v["rowsSpec"] if "rowsSpec" in v else [("I_STEPS", v["steps"], v["stepsPct"], False), ("I_RUN", v["int"], v["intPct"], False), ("I_HEART", v["hr"], v["zone"], True)]
     for k, row in enumerate(rows):
         if row is None:
@@ -263,12 +262,11 @@ def rows_lower(dc, F, v, awake):
 
 def rim_lower(dc, F, v, awake):
     if awake:
-        dc.text(12, 116, F["tiny"], str(v["stress"]))
+        dc.text(14, 116, F["tiny"], str(v["stress"]))
         dc.text(161 - dc.text_w(F["tiny"], str(v["bb"])), 116, F["tiny"], str(v["bb"]))
     cols = v.get("colsSpec") or list(zip(("I_RUN", "I_STEPS", "I_HEART"), (v["intDay"], v["steps"], v["hr"])))
-    for cx, col in zip((40, 88, 136), cols):
-        if col is None:
-            continue
+    cols = [c for c in cols if c is not None]          # only the columns in use, spread evenly (as since 1.9.20)
+    for cx, col in zip({3: (40, 88, 136), 2: (52, 124)}.get(len(cols), (88,)), cols):
         icon, val = col
         if isinstance(icon, tuple):
             arrow_small(dc, cx, 122, icon[1])
@@ -279,7 +277,8 @@ def rim_lower(dc, F, v, awake):
         else:
             dc.text(cx, 129, F["data"], val, "C")
     for y in range(118, 144, 2):
-        dc.d.point((64, y), fill=1); dc.d.point((112, y), fill=1)
+        for dx in {3: (64, 112), 2: (88,)}.get(len(cols), ()):
+            dc.d.point((dx, y), fill=1)
     if v.get("chartOff"):
         return
     chart_minmax = awake and v.get("chartRange")
@@ -308,9 +307,9 @@ def render(v, F, layout="rows", state="normal"):
         arc(dc, v["rain"])
     top_block(dc, F, v, night, v.get("slots"))
     draw_time(dc, F["time"], F["time"], v.get("hh", "16"), v.get("mm", "23"),
-              v.get("colon", 2 if layout == "rows" else 3), v.get("ampm"), F["tiny"], dither=not light)
+              v.get("colon", 2 if layout == "rows" else 3), v.get("ampm"), F["tiny"], dither=not light and not v.get("solidMinutes"))
     if not night:
-        side_gauges(dc, v)
+        side_gauges(dc, v, awake)
         (rows_lower if layout == "rows" else rim_lower)(dc, F, v, awake)
     im = dc.im
     if light:

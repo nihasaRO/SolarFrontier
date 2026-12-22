@@ -1,4 +1,4 @@
-"""The Connect IQ Store images (1.9.26 look): hero, a day with Context, two themes, your way, the adventure
+"""The Connect IQ Store images (1.10 look): hero, a day with Context, two themes, your way, the adventure
 collage, an anatomy image per layout, and the 125 px app icon. The cover is made by store_covers_topo.py.
 Faces come from preview.py (kept in step with the watch: bold date, line 3 at y 55, the warning box, the rail,
 the side gauges 2 px in); legend counts are read from the real option lists (settings_text.json).
@@ -47,7 +47,7 @@ def c_sun(t, left):
     def f(dc):
         PC.draw_px(dc, assets.ICONS["I_SUNHZ"], PC.CX - 6, 10)
         PC.centered(dc, PC.MED, t, PC.CY - 7)
-        PC.centered(dc, PC.SM, "IN " + left, 44)
+        PC.centered(dc, PC.SM, left, 44)
     return f
 
 
@@ -73,7 +73,7 @@ def circle_layer(c):
 
 
 # ---------------------------------------------------------------- one face
-def face(spec):
+def face(spec, light=False):
     """layout 'rim'/'rows', circle, time, l1 (word, day) or (text, None), icon, value, ramp, l3 or ('wind', deg, text),
     warn, rail (pct, thick), cols / rows, gauges ((kind, value), (kind, value)), chart / series+range, big, bigwarn,
     light, raise, gaugeStyle."""
@@ -87,6 +87,7 @@ def face(spec):
     l3 = spec.get("l3")
     v["slots"] = dict(icon=spec.get("icon", "moon"), text=spec.get("l1", ("", None)), value=spec.get("value"),
                       ramp=spec.get("ramp"), row3=(l3 if isinstance(l3, tuple) else ("text", l3)) if l3 else None)
+    v["solidMinutes"] = light or spec.get("light")      # the default minutes: dithered on dark, solid on light
     v["rail"], v["warn"] = spec.get("rail"), spec.get("warn")
     if "moonAge" in spec:
         v["moon"] = spec["moonAge"]
@@ -215,9 +216,9 @@ def hero():
 
 # ---------------------------------------------------------------- a day with Context
 DAY = [("07:30", "QUIET MORNING", "DRY 12H+", "Nothing urgent: dry for 12 hours.", 54, "8", 10, 95, 21, False),
-       ("11:20", "CHANGE AHEAD", "RAIN ~30M", "Rain in about 30 minutes.", 54, "18", 70, 62, 22, False),
+       ("11:20", "CHANGE AHEAD", "RAIN IN 30M", "Rain in about 30 minutes.", 54, "18", 70, 62, 22, False),
        ("14:00", "ACT NOW", "GUST ~76 KMH", "Gusts to 76 km/h (47 mph) first.", 54, "38", 40, 38, 23, True),
-       ("18:20", "LIGHT RUNNING OUT", "LIGHT 0:26", "26 minutes of daylight left.", 54, "22", 20, 6, 25, False),
+       ("18:20", "LIGHT RUNNING OUT", "LIGHT 26M", "26 minutes of daylight left.", 54, "22", 20, 6, 25, False),
        ("21:00", "RAIN SETTLED IN", "RAIN +14MM", "14 mm (0.55 in) still to come.", 54, "10", 90, 0, 26, False)]
 
 
@@ -253,8 +254,9 @@ def two_themes():
     lite = np.asarray(gradient((236, 234, 228), (214, 210, 202)))
     out = Image.fromarray(np.where(light_side[..., None], lite, dark))
     a = face(TH)
+    al = face(TH, light=True)
     S, PX, PY = 4, 360 + 8, 335 + 8
-    sd, sl = screen(a, S, pad=8), screen(a, S, pad=8, light=True)
+    sd, sl = screen(a, S, pad=8), screen(al, S, pad=8, light=True)
     m = Image.fromarray((light_side[PY - 8:PY - 8 + sd.height, PX - 8:PX - 8 + sd.width] * 255).astype(np.uint8))
     tile = sd.copy(); tile.paste(sl, (0, 0), Image.composite(sl.getchannel("A"), Image.new("L", sl.size, 0), m))
     out.paste(tile, (PX - 8, PY - 8), tile)
@@ -276,15 +278,15 @@ ALPINE = dict(layout="rim", circle="Pressure + trend", time="06:42", l1=("TUE", 
               cols=[("N_GUST", "5"), ("N_THERMO", "-4" + DEG), ("F_MOUNT", "2214")],
               gauges=((GAUGE_BB, 62), (GAUGE_DAY, 58)),
               series=[1380 + 834 * (i / 53.0) ** 1.15 + 20 * math.sin(i / 2.7) for i in range(54)])
-SUNNY = dict(layout="rows", circle=(c_sun("20:51", "7:28"), 30), time="13:23", l1=("FEELS 33" + DEG, None), icon=None,
-             value=("F_BATT", "41D"), ramp=(None, 9), l3="UV 9 HIGH", warn=True, rail=(64, False),
-             rows=[("N_UV", "9", 82, False), ("I_SUNHZ", "7:28", 62, False), ("G_SOLAR", "64%", 64, False)],
+SUNNY = dict(layout="rows", circle=(c_sun("20:51", "7H28"), 30), time="13:23", l1=("FEELS 33" + DEG, None), icon=None,
+             value=("F_BATT", "41D"), ramp=(None, 9), l3="UV 9 HIGH", rail=(64, False),
+             rows=[("N_UV", "9", 82, False), ("I_SUNHZ", "7H28", 62, False), ("G_SOLAR", "64%", 64, False)],
              gauges=((GAUGE_UV, 82), (GAUGE_DAY, 62)), light=True)
 NIGHT = dict(layout="rim", circle=(c_moon(10.5, "94%"), 94), time="21:48", l1=("FIRST 7:16", None), icon=None,
-             value=("N_HEART_O", "48"), ramp=("N_MOON", 9), l3="SNOW ~2H",
+             value=("N_HEART_O", "48"), ramp=("N_MOON", 9), l3="SNOW IN 2H",
              cols=[("N_THERMO", "-10" + DEG), ("N_SNOW", "12"), ("F_BARO", "1006")],
              gauges=((GAUGE_MOON, 94), (GAUGE_BB, 30)), chart="pressure")
-OPTIONS = 690   # as in the store description (store/STORE.md)
+OPTIONS = 720   # as in the store description (store/STORE.md)
 SLOTS = 17   # line 1 icon + text, line 2 number + bar, the rail, line 3, circle, 2 gauges, 3 columns, chart / big text, 3 rows
 
 
@@ -321,17 +323,17 @@ SCENES = [
          notes=[("0" + DEG + " AT 2400 M", "freezing level from the forecast"), ("FORCE 5", "the wind on the Beaufort scale"),
                 ("ALTITUDE CHART", "834 m of climb over the last 4 hours")], spec=ALPINE),
     dict(name="RAIN", tag="When it starts, in big type, before you get wet.", colors=((14, 22, 32), (44, 64, 82)),
-         notes=[("RAIN ~30M", "Context counts down to the rain"), ("NEXT 3 HOURS", "temperature, sky and rain chance"),
+         notes=[("RAIN IN 30M", "Context counts down to the rain"), ("NEXT 3 HOURS", "temperature, sky and rain chance"),
                 ("70% \u00b7 93%", "rain chance and humidity, side by side")],
          spec=dict(layout="rim", circle="Next 3 hours", time="11:20", l1=("06.10", None), moonAge=7.4,
                    value=("I_BOLT", "54"), ramp=("N_UMBRELLA", 7), l3=("wind", 270, "15 KMH"),
                    cols=[("N_UMBRELLA", "70%"), ("F_DROP", "93%"), (("ARROW", 270), "15")],
-                   gauges=((GAUGE_HUM, 93), (GAUGE_RAIN, 70)), big="RAIN ~30M")),
+                   gauges=((GAUGE_HUM, 93), (GAUGE_RAIN, 70)), big="RAIN IN 30M")),
     dict(name="SUN", tag="UV, daylight and solar charge, readable in full sun.", colors=((58, 36, 14), (160, 104, 42)),
          notes=[("UV 9 HIGH", "Context: time for sun protection"), ("ROWS + LIGHT", "progress rows, dark on light"),
                 ("THE RAIL", "daylight gone, under the battery")], spec=SUNNY),
     dict(name="NIGHT", tag="Moon, first light and snow on the way.", colors=((8, 10, 22), (30, 34, 74)),
-         notes=[("SNOW ~2H", "when the snow should start"), ("FIRST 7:16", "first light for an early start"),
+         notes=[("SNOW IN 2H", "when the snow should start"), ("FIRST 7:16", "first light for an early start"),
                 ("MOON 94%", "phase and how much of it is lit")], spec=NIGHT),
 ]
 
@@ -363,7 +365,7 @@ def collage():
 def anatomy(layout):
     rim = layout == "rim"
     spec = dict(layout=layout, circle="Next 3 hours", time="10:08", l1=("TUE", "05"), moonAge=1.0, value=("I_BOLT", "54"),
-                ramp=("N_UMBRELLA", 7), l3="RAIN ~30M", gauges=((GAUGE_BB, 64), (GAUGE_BB if not rim else GAUGE_DAY, 40)),
+                ramp=("N_UMBRELLA", 7), l3="RAIN IN 30M", gauges=((GAUGE_BB, 64), (GAUGE_BB if not rim else GAUGE_DAY, 40)),
                 rail=(64, False))
     if rim:
         spec.update(cols=[(("ARROW", 270), "18"), ("N_UMBRELLA", "70%"), ("F_MOUNT", "2240")], chart="pressure")
@@ -441,14 +443,14 @@ def app_icon():
 PRESETS = [
     ("HIKER", "Chart layout",
      dict(layout="rim", circle=(c_weather("W_PARTLY", "9"), 40), time="08:14", l1=("SAT", "12"), moonAge=1.0,
-          value=("battery", "81"), ramp=(None, 6), l3="LIGHT 9:20",
+          value=("battery", "81"), ramp=(None, 6), l3="LIGHT 9H20",
           cols=[("N_GUST", "4"), ("N_FREEZE", "2400"), ("F_MOUNT", "1840")], gauges=((GAUGE_BB, 72), (GAUGE_DAY, 80)),
           series=[1120 + 720 * (i / 53.0) ** 1.2 + 18 * math.sin(i / 2.5) for i in range(54)]),
      [("Line 3", "Context"), ("Columns", "Wind force (Bft), Freezing lvl, Altitude"), ("Chart shows", "Altitude, 4 h"),
       ("Side gauges", "Body Battery, Daylight left")]),
     ("RUNNER", "Rows layout",
      dict(layout="rows", circle=(PC.m_bb_ring, 64), time="18:42", l1=("WED", "09"), moonAge=1.0,
-          value=("I_HEART", "62"), ramp=("I_RUN", 6), l3="DRY ~3H",
+          value=("I_HEART", "62"), ramp=("I_RUN", 6), l3="DRY 12H+",
           rows=[("I_STEPS", "9204", 92, False), ("I_RUN", "96", 64, False), ("I_HEART", "62", 1, True)],
           gauges=((GAUGE_STRESS, 28), (GAUGE_BB, 64))),
      [("Rows", "Steps vs goal, Intensity min/week, Heart rate zone"), ("Line 2 number", "Heart rate bpm"),
@@ -523,7 +525,7 @@ def raise_wrist():
 
 # ---------------------------------------------------------------- free, all of it
 FREE_POINTS = [("NO ACCOUNT", "Nothing to sign up for."), ("NO UNLOCK", "No trial, no code, no payment."),
-               ("NO ADS", "Just the face."), ("ALL 690 OPTIONS", "Every setting, from day one."),
+               ("NO ADS", "Just the face."), ("ALL 720 OPTIONS", "Every setting, from day one."),
                ("NO WEATHER KEY", "Open-Meteo needs no key; Garmin weather works too.")]
 
 
@@ -546,31 +548,40 @@ def free():
     return out
 
 
-# ---------------------------------------------------------------- what's new: the rail
-RAIL_TOP = dict(layout="rim", circle=(c_weather("W_PARTLY", "16"), 40), time="10:08", l1=("TUE", "14"), moonAge=14.8,
-                value=("battery", "76"), ramp=(None, 7), l3="DRY 12H+", cols=[None, None, None], gauges=None)
-RAIL_MODES = [("SECONDS (WRIST RAISE)", "The default: a sweep for the few seconds after a wrist raise.", (71, True)),
-              ("DAYLIGHT GONE", "Sunrise to sunset, at all times. Dots at night.", (58, False)),
-              ("DAY PROGRESS", "Midnight to midnight.", (42, False)),
-              ("ANY LINE 2 BAR READING", "Battery, Body Battery, steps, rain chance, UV and more.", (76, False))]
+# ---------------------------------------------------------------- what's new: prayer times
+def c_prayer(t, name, left):
+    def f(dc):                                         # as drawCircle: the time, its name, the time left
+        for text, y in ((t, 10), (name, 25), (left, 43)):
+            dc.text(145 - dc.text_w(PC.SM, text) // 2, y, PC.SM, text)
+    return f
+
+
+NEW_TOP = dict(layout="rim", circle=(c_weather("W_PARTLY", "16"), 40), time="16:23", l1=("TUE", "22"), moonAge=13,
+               value=("battery", "76"), ramp=(None, 7), l3="", cols=[None, None, None], gauges=None)
+NEW_VIEWS = [("THE NEXT TIME, IN THE CIRCLE", "With the time left. Off until you choose a tradition.",
+              dict(circle=(c_prayer("18:05", "MAGHRIB", "-1H42"), None), l3="DRY 12H+"), (111, 0, 175, 62)),
+             ("OR ON LINE 3, OR IN BIG TEXT", "A countdown in the last hour.", dict(l3="ANGELUS -26M"), (10, 52, 108, 69)),
+             ("RELIGIOUS DATE", "Hijri or Hebrew date, or Orthodox fast days.", dict(l3="12 TEVET"), (10, 52, 108, 69)),
+             ("ALSO NEW: RECOVERY TIME", "Plus nautical dawn and dusk, and your position.", dict(l3="RECOVERY 18H"), (10, 52, 108, 69))]
 
 
 def whats_new():
     out = gradient((16, 17, 19), (38, 42, 48))
     d = ImageDraw.Draw(out)
-    d.text((92, 84), "NEW IN 1.9.26", font=font(34), fill=ORANGE)
-    d.text((86, 124), "THE RAIL.", font=font(120), fill=WHITE)
-    d.text((92, 270), "The line under the battery now carries one reading. Setting: Rail shows.", font=font(36, "SemiBold"), fill=MUTED)
-    S = 5
-    for i, (name, t, rail) in enumerate(RAIL_MODES):
-        a = face(dict(RAIL_TOP, rail=rail))[6:52, 2:112]
+    d.text((92, 84), "NEW IN 1.10 (BETA FEATURE)", font=font(34), fill=ORANGE)
+    d.text((86, 124), "PRAYER TIMES.", font=font(120), fill=WHITE)
+    d.text((92, 270), "Catholic, Hindu, Jewish, Muslim or Orthodox. Calculated on the watch.", font=font(36, "SemiBold"), fill=MUTED)
+    S = 3
+    for i, (name, t, spec, (x0, y0, x1, y1)) in enumerate(NEW_VIEWS):
+        a = face(dict(NEW_TOP, **spec))[0:71, :]
         h, w = a.shape
         x, y = 70 + (i % 2) * 670, 360 + (i // 2) * 480
         d.rounded_rectangle((x, y, x + 630, y + h * S + 40), radius=26, fill=(10, 11, 12))
         big = np.kron(a, np.ones((S, S), bool))
         rgb = np.zeros(big.shape + (3,), np.uint8); rgb[:] = (10, 11, 12); rgb[big] = (236, 236, 228)
-        out.paste(Image.fromarray(rgb), (x + 40, y + 20))
-        d.rectangle((x + 40 + 12 * S, y + 20 + 38 * S, x + 40 + 101 * S, y + 20 + 44 * S), outline=ORANGE, width=3)
+        ox, oy = x + (630 - w * S) // 2, y + 20
+        out.paste(Image.fromarray(rgb), (ox, oy))
+        d.rounded_rectangle((ox + x0 * S, oy + y0 * S, ox + x1 * S, oy + y1 * S), radius=10, outline=ORANGE, width=3)
         d.text((x + 4, y + h * S + 64), name, font=font(34), fill=ORANGE if i == 0 else WHITE)
         for j, ln in enumerate(wrap(d, t, font(26, "SemiBold"), 620)):
             d.text((x + 4, y + h * S + 108 + j * 30), ln, font=font(26, "SemiBold"), fill=MUTED)
@@ -582,7 +593,7 @@ def whats_new():
 BATTERY_FACTS = [("1 REDRAW A MINUTE", "At rest the face does not tick every second. Seconds show only after a wrist raise."),
                  ("WEATHER EVERY 30 MIN", "The default for new installs. Choose 5 to 60 minutes."),
                  ("NO GPS SWITCHED ON", "It uses the last position the watch already has."),
-                 ("SUN TIMES ON THE WATCH", "Worked out at most every 15 minutes, never in the minute's redraw.")]
+                 ("SUN TIMES ON THE WATCH", "Calculated on the watch itself, no internet needed.")]
 
 
 def battery():

@@ -28,17 +28,17 @@ def face(layout="rim", slots=None, warn=False, rail=None, **kw):
         lw = pv.Dc().text_w(F["small"], r3[1]); x = max(8, min(60 - lw // 2, 106 - lw))
         a[54:69, x - 2:x + lw + 2] ^= True
     if rail is not None:                             # 1.9.26 rail: 3 px bar + dots (seconds after a wrist raise)
-        a[46:49, 14:102] = False
-        e = 14 + int(rail * 87 / 100)
+        a[46:49, 14:104] = False
+        e = 14 + int(rail * 89 / 100)
         a[46:49, 14:e + 1] = True
-        for d in range(e + 3 - e % 3, 102, 3):
+        for d in range(e + 3 - e % 3, 104, 3):
             a[47, d] = True
     return a & (MASK > 0)
 
 CHART = face(rail=68)
 CHART_WARN = face(slots=dict(row3=("text", "GUST ~72 KMH")), warn=True, rail=68, icon="W_RAIN", temp="9", rain=80)
 ROWS = face("rows", slots=dict(icon="S_ALARM", text=("SAT", "06"), value=("I_HEART", "92"), ramp=("I_BOLT", 6),
-                               row3=("text", "LIGHT 1:20")), rail=None, hh="18", mm="07",
+                               row3=("text", "LIGHT 1H20")), rail=None, hh="18", mm="07",
             rowsSpec=[("I_STEPS", "12.5K", 125, False), ("I_BOLT", "64", 64, False), ("F_ZIG", "28", 28, False)],
             icon="W_SUN", temp="17", rain=10)
 

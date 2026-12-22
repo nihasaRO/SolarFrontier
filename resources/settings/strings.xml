@@ -158,6 +158,11 @@
     <string id="so22_20" scope="settings">Countdown</string>
     <string id="so22_27" scope="settings">Watch sensor temp</string>
     <string id="so22_24" scope="settings">Off</string>
+    <string id="so22_49" scope="settings">Prayer times (beta)</string>
+    <string id="so22_50" scope="settings">Religious date (beta)</string>
+    <string id="so22_51" scope="settings">Recovery time</string>
+    <string id="so22_52" scope="settings">Nautical dawn/dusk</string>
+    <string id="so22_53" scope="settings">Position</string>
     <string id="st7" scope="settings">Circle: Circle shows</string>
     <string id="so7_6" scope="settings">Heart rate bpm</string>
     <string id="so7_7" scope="settings">Body Battery</string>
@@ -176,6 +181,7 @@
     <string id="so7_14" scope="settings">Battery days left</string>
     <string id="so7_13" scope="settings">Notifications</string>
     <string id="so7_15" scope="settings">Off</string>
+    <string id="so7_17" scope="settings">Prayer times (beta)</string>
     <string id="st23" scope="settings">Time: Time format</string>
     <string id="so23_0" scope="settings">Watch setting</string>
     <string id="so23_1" scope="settings">24 hours</string>
@@ -305,6 +311,7 @@
     <string id="so15_33" scope="settings">Watch sensor temp</string>
     <string id="so15_8" scope="settings">Notifications</string>
     <string id="so15_29" scope="settings">Off</string>
+    <string id="so15_49" scope="settings">Recovery time</string>
     <string id="st16" scope="settings">Chart layout: Column 2 (middle)</string>
     <string id="so16_0" scope="settings">Steps</string>
     <string id="so16_32" scope="settings">Steps to goal</string>
@@ -355,6 +362,7 @@
     <string id="so16_33" scope="settings">Watch sensor temp</string>
     <string id="so16_8" scope="settings">Notifications</string>
     <string id="so16_29" scope="settings">Off</string>
+    <string id="so16_49" scope="settings">Recovery time</string>
     <string id="st17" scope="settings">Chart layout: Column 3 (right)</string>
     <string id="so17_0" scope="settings">Steps</string>
     <string id="so17_32" scope="settings">Steps to goal</string>
@@ -405,6 +413,7 @@
     <string id="so17_33" scope="settings">Watch sensor temp</string>
     <string id="so17_8" scope="settings">Notifications</string>
     <string id="so17_29" scope="settings">Off</string>
+    <string id="so17_49" scope="settings">Recovery time</string>
     <string id="st18" scope="settings">Chart layout: Chart (or big text)</string>
     <string id="so18_0" scope="settings">Heart rate, 1 h</string>
     <string id="so18_1" scope="settings">Heart rate, 3 h</string>
@@ -482,6 +491,11 @@
     <string id="so31_20" scope="settings">Countdown</string>
     <string id="so31_27" scope="settings">Watch sensor temp</string>
     <string id="so31_24" scope="settings">Off</string>
+    <string id="so31_49" scope="settings">Prayer times (beta)</string>
+    <string id="so31_50" scope="settings">Religious date (beta)</string>
+    <string id="so31_51" scope="settings">Recovery time</string>
+    <string id="so31_52" scope="settings">Nautical dawn/dusk</string>
+    <string id="so31_53" scope="settings">Position</string>
     <string id="st2" scope="settings">Rows layout: Row 1 (top)</string>
     <string id="so2_0" scope="settings">Steps vs goal</string>
     <string id="so2_5" scope="settings">Floors vs goal</string>
@@ -722,4 +736,21 @@
     <string id="so30_4" scope="settings">45 min</string>
     <string id="so30_5" scope="settings">60 min</string>
     <string id="so30_6" scope="settings">90 min</string>
+    <string id="st33" scope="settings">Prayer times: Tradition (beta)</string>
+    <string id="so33_0" scope="settings">Off</string>
+    <string id="so33_1" scope="settings">Catholic: Angelus</string>
+    <string id="so33_2" scope="settings">Orthodox: fast days</string>
+    <string id="so33_3" scope="settings">Orthodox: old calendar</string>
+    <string id="so33_4" scope="settings">Hindu: Rahu Kaal</string>
+    <string id="so33_5" scope="settings">Jewish: zmanim</string>
+    <string id="so33_6" scope="settings">Muslim: World League</string>
+    <string id="so33_7" scope="settings">Muslim: ISNA</string>
+    <string id="so33_8" scope="settings">Muslim: Umm al-Qura</string>
+    <string id="so33_9" scope="settings">Muslim: Egypt</string>
+    <string id="so33_10" scope="settings">Muslim: Karachi</string>
+    <string id="so33_11" scope="settings">Muslim: France 12</string>
+    <string id="so33_12" scope="settings">Muslim: Indonesia 20</string>
+    <string id="so33_13" scope="settings">Muslim: Karachi Hanafi</string>
+    <string id="so33_14" scope="settings">Muslim: ISNA Hanafi</string>
+    <string id="so33_15" scope="settings">Muslim: League Hanafi</string>
 </strings>
