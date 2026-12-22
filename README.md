@@ -182,6 +182,10 @@ The Instinct 2 and 2X (`instinct2`, `instinct2x`) have the same 176 x 176 screen
 
 Written with the help of AI assistants (Anthropic's Claude, OpenAI's ChatGPT).
 
+## Your own language
+
+Solar Frontier is in English. You may make your own version in your language, or send a translation back: [TRANSLATING.md](TRANSLATING.md) says where the words are, what the watch can show, and what the licence asks. In short: if you share your version, publish its full source under the same licence, keep the notices, and use your own app id, key and name.
+
 ## Adding a watch model
 
 Since 1.9.23 the face targets one model, `instinct3solar45mm`, and its code no longer asks the watch whether a
