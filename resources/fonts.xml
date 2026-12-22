@@ -1,0 +1,7 @@
+<resources>
+    <fonts>
+        <font id="Small" filename="fonts/small.fnt" />
+        <font id="Big" filename="fonts/big.fnt" />
+        <font id="TimeOutline" filename="fonts/time_outline.fnt" />
+    </fonts>
+</resources>
