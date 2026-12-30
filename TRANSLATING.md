@@ -2,7 +2,7 @@
 
 You are welcome to make your own version of Solar Frontier in your language, or to send a translation back to this project. This page says where the words are, what the watch can take, and what the licence asks of you.
 
-The official version is in English. Prayer names, dates and messages are English for everyone.
+The official version is in English. Since 1.10.1 the Muslim prayer names and Hijri months can also be shown in Arabic, and the Jewish times and months in Hebrew. Corrections from native readers are very welcome: the words are small pictures in `tools/arabic` and `tools/hebrew`.
 
 ## What the licence asks
 
@@ -42,7 +42,7 @@ Translate every line: a missing one should fall back to English, but Garmin's fo
 
 ### 2. The settings menu on the watch
 
-The titles (`t`), options (`o`) and group names (`g`) are in `tools/settings_text.json`. This file also feeds the English phone texts (`pt` holds the longer phone titles), so changing it changes both.
+The titles (`t`), options (`o`) and group names (`g`) are in `tools/settings_text.json`. This file also feeds the English phone texts (`pt` holds the phone's own titles, `po` its own wording for options, by watch label), so changing it changes both.
 
 - Translate in place. **Never reorder, add or remove options:** the watch stores an option's position, not its name.
 - `order` and `sorted` repeat some of the labels to sort long lists. Change them there too, with the same spelling.
@@ -79,13 +79,13 @@ fonts["big"]["line"] = max(fonts["big"]["line"], 17)
 
 3. In the code, word number `k` is `(22016 + k).toChar().toString()`. Use it where the English word was.
 
-Codes below 192 are letters and signs, the icons start at 192, and 20480 to 21759 hold the other text sizes. 22016 and up are free.
+Codes below 192 are letters and signs, the icons start at 192, 20480 to 21759 hold the other text sizes, and 21888 to 21927 the Arabic and Hebrew words (`word()` in the view shows how they are used). 22016 and up are free.
 
 For a right-to-left language, put the pieces in the order they should appear on screen: the time or number first in the code, the word after it.
 
 ## Memory
 
-The face has 59.9 kB and uses nearly all of it: about 57.5 kB at its peak with the default setup, and 58.5 to 58.7 kB in the heaviest ones. Swapping one word for another costs next to nothing. New code does, and at the limit the face crashes with "Out Of Memory".
+The face has 59.9 kB and uses nearly all of it: about 58.4 kB at its peak in a heavy setup. Swapping one word for another costs next to nothing. New code does, and at the limit the face crashes with "Out Of Memory".
 
 After every change, open the simulator's **File > View Memory** and look at the peak, also after changing a setting on the watch and after midnight. Stay below about 59.3 kB.
 

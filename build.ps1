@@ -3,7 +3,8 @@
 #         .\build.ps1 -Sim                 (build, then open it in the Connect IQ simulator)
 #         .\build.ps1 -Device instinct2 -Sim   (the same for the Instinct 2; or instinct2x for the Instinct 2X)
 #         .\build.ps1 -Export              (store package bin\SolarFrontier.iq with every device in manifest.xml)
-param([switch]$Sim, [switch]$Export, [string]$Device = "instinct3solar45mm")
+#         .\build.ps1 -Opt 3z -Sim         (try another compiler optimisation level; 2z is the tested one)
+param([switch]$Sim, [switch]$Export, [string]$Device = "instinct3solar45mm", [string]$Opt = "2z")
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
@@ -35,12 +36,12 @@ if (-not (Test-Path $Key)) {
 # 3. Compile.
 New-Item -ItemType Directory -Force -Path "bin" | Out-Null
 if ($Export) {
-  & (Join-Path $Sdk "bin\monkeyc.bat") -e -r -O 2z -f monkey.jungle -y $Key -o "bin\SolarFrontier.iq"
+  & (Join-Path $Sdk "bin\monkeyc.bat") -e -r -O $Opt -f monkey.jungle -y $Key -o "bin\SolarFrontier.iq"
   if ($LASTEXITCODE -ne 0) { throw "Export failed (exit code $LASTEXITCODE)." }
   Write-Host "Exported bin\SolarFrontier.iq  ->  upload it at apps.garmin.com (Developer > Upload an app)" -ForegroundColor Green
   return
 }
-& (Join-Path $Sdk "bin\monkeyc.bat") -r -O 2z -f monkey.jungle -d $Device -y $Key -o $Out
+& (Join-Path $Sdk "bin\monkeyc.bat") -r -O $Opt -f monkey.jungle -d $Device -y $Key -o $Out
 if ($LASTEXITCODE -ne 0) { throw "Build failed (exit code $LASTEXITCODE)." }
 Write-Host "Built $Out  ->  copy it to GARMIN\APPS on the watch" -ForegroundColor Green
 

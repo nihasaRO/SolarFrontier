@@ -108,29 +108,57 @@ def m_weather(dc):
     centered(dc, BIG, "-12°", CY + 2, hang_last=1)
 
 
+def pair(dc, px, iy, text, ty, weather=False, drops=False):
+    """Icon and text, centred together (pair() in the watch code)."""
+    f, w0 = SM, len(px[0]) if px else 9
+    if weather:
+        if len(text) > (2 if w0 > 24 else 3):
+            ty += 1                                      # beside a weather icon: the small digits when it gets wide
+        else:
+            f = BIG
+    w = dc.text_w(f, text)
+    iw = w0 + 2
+    if weather:
+        iw += 59 - iw - w if iw + w > 56 else 3
+    elif drops and w > 31:
+        iw = 0                                           # "100%": no room for the drops
+    x = CX - (iw + w - 1) // 2
+    if iw and px:
+        draw_px(dc, px, x, iy)
+    elif iw:
+        tri(dc, x, iy, weather is None)                  # weather=None: the up triangle
+    dc.text(x + iw, ty, f, text)
+
+
+def rain_row(dc, pct):
+    pair(dc, assets.ICONS["C_DROPS"], 43, pct, 42, drops=True)
+
+
 def m_hilo(dc):
-    tri(dc, CX - 13, 11, True); dc.text(CX - 2, 8, SM, "27")
+    pair(dc, None, 11, "27", 7, weather=None)
     centered(dc, BIG, "18°", CY - 9, hang_last=1)
-    tri(dc, CX - 13, 47, False); dc.text(CX - 2, 44, SM, "11")
+    pair(dc, None, 46, "11", 42)
 
 
 def m_next3h(dc):
-    centered(dc, SM, "+3H", 6)
+    centered(dc, SM, "+3H", 5)
     px = assets.ICONS["W_RAIN"]
-    draw_px(dc, px, CX - 26, CY - 13)
-    dc.text(CX + 3, CY - 7, MED, "16°")
-    draw_px(dc, i_drop(13), CX - 19, 44)
-    dc.text(CX - 6, 45, SM, "70%")
+    pair(dc, px, CY - 14 + (23 - len(px)) // 2, "16°", CY - 9, weather=True)
+    rain_row(dc, "70%")
 
 
 def m_tomorrow(dc):
-    centered(dc, SM, "WED", 6)
-    px = assets.ICONS["W_SUN"]
-    draw_px(dc, px, CX - 26, CY - 12)
-    tri(dc, CX + 1, CY - 9, True); dc.text(CX + 11, CY - 12, SM, "24")
-    tri(dc, CX + 1, CY + 5, False); dc.text(CX + 11, CY + 2, SM, "12")
-    draw_px(dc, i_drop(13), CX - 19, 44)
-    dc.text(CX - 6, 45, SM, "10%")
+    centered(dc, SM, "WED", 5)
+    px, hi, lo = assets.ICONS["W_SUN"], "24", "12"
+    w = max(dc.text_w(SM, hi), dc.text_w(SM, lo))
+    tw = 1 if len(px[0]) + w > 47 else 10                # the triangles, left out when it is too wide
+    x = CX - (len(px[0]) + tw + w) // 2
+    draw_px(dc, px, x, CY - 14 + (23 - len(px)) // 2)
+    x += len(px[0]) + 1
+    if tw > 1:
+        tri(dc, x, CY - 10, True); tri(dc, x, CY + 2, False)
+    dc.text(x + tw, CY - 13, SM, hi); dc.text(x + tw, CY - 1, SM, lo)
+    rain_row(dc, "10%")
 
 
 def m_rain(dc):
@@ -153,8 +181,8 @@ def m_hr(dc):
 
 def m_bb_ring(dc):                                   # no ring on the watch any more: the dotted arc shows the level
     draw_px(dc, assets.ICONS["I_BOLT"], CX - 3, 9)
-    centered(dc, BIG, "64", 18)
-    centered(dc, SM, "BB", 40)
+    centered(dc, BIG, "64", 21)
+    centered(dc, SM, "BB", 44)
 
 
 def m_seconds(dc):
@@ -175,12 +203,12 @@ def m_sun(dc):
 
 
 def m_moon(dc):
-    O.draw_moon(dc, CX, CY - 5, 12, 24.7)
-    centered(dc, SM, "29%", 45, hang_last=1)
+    O.draw_moon(dc, CX, CY - 8, 12, 24.7)
+    centered(dc, SM, "29%", 42)
 
 
 def m_alt(dc):
-    draw_px(dc, i_mountain(), CX - 8, 8)
+    draw_px(dc, i_mountain(), CX - 8, 6)
     centered(dc, BIG, "312", 21)
     centered(dc, SM, "M", 45)
 
@@ -199,8 +227,8 @@ def m_notif(dc):
 
 def m_battery(dc):
     dc.rect(CX - 8, 9, 14, 8); dc.fill(CX + 6, 11, 2, 4); dc.fill(CX - 6, 11, 10, 4)
-    centered(dc, BIG, "41", 18)
-    centered(dc, SM, "DAYS", 40)
+    centered(dc, BIG, "41", 20)
+    centered(dc, SM, "DAYS", 43)
 
 
 MODES = [

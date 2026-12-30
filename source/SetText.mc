@@ -5,14 +5,14 @@ import Toybox.WatchUi;
 module SetText {
     // Page p of the option lists (tools/make_project.py).
     function page(p) as Lang.String {
-        var ids = [ Rez.Strings.L0, Rez.Strings.L1, Rez.Strings.L2, Rez.Strings.L3, Rez.Strings.L4, Rez.Strings.L5, Rez.Strings.L6, Rez.Strings.L7, Rez.Strings.L8, Rez.Strings.L9 ];
+        var ids = [ Rez.Strings.L0, Rez.Strings.L1, Rez.Strings.L2, Rez.Strings.L3, Rez.Strings.L4, Rez.Strings.L5, Rez.Strings.L6, Rez.Strings.L7, Rez.Strings.L8, Rez.Strings.L9, Rez.Strings.L10, Rez.Strings.L11 ];
         return WatchUi.loadResource(ids[p]) as Lang.String;
     }
 
     // Where setting i's list starts (identical lists are shared): its page, and the options before it on that page.
     // Built here, so no table stays in memory.
     function start(i) as Lang.Array {
-        return [ [ 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 4, 5, 5, 5, 6, 7, 7, 8, 8, 8, 8, 0, 8, 6, 8, 9 ]b[i], [ 0, 8, 15, 15, 15, 33, 35, 39, 15, 4, 6, 13, 16, 18, 18, 35, 35, 35, 9, 1, 21, 29, 7, 25, 29, 3, 5, 36, 48, 0, 69, 7, 76, 17 ]b[i] ];
+        return [ [ 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 0, 2, 3, 3, 3, 3, 3, 3, 5, 6, 6, 7, 7, 9, 9, 9, 9, 9, 9, 0, 10, 7, 10, 10 ]b[i], [ 0, 8, 15, 15, 15, 33, 35, 11, 1, 38, 0, 46, 1, 3, 3, 32, 32, 32, 16, 8, 28, 0, 15, 4, 8, 16, 18, 49, 61, 0, 13, 15, 20, 38 ]b[i] ];
     }
 
     // The n-th label of a text of labels, each after its length (two digits).

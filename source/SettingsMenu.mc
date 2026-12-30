@@ -26,11 +26,12 @@ class MenuView extends WatchUi.View {
     function initialize(face) {
         View.initialize();
         mFace = face;
-        // Settings grouped by theme, in screen order. The menu lists the group titles; the Garmin Connect app shows
-        // the same groups as sub-pages with a description (tools/make_project.py reads this list).
-        mItems = [ 12, 5, 6, 11, 25, 24, 32,  0, 19, 1, 20, 21, 22,  7,  23, 8,  13, 14,
-                   15, 16, 17, 18, 31,  2, 3, 4,  9, 10,  26, 27, 28, 29,  30,  33 ]b;
-        mStarts = [ 0, 7, 13, 14, 16, 18, 23, 26, 28, 32, 33, 34 ]b;
+        // Settings grouped by the part of the face, from the top down. The menu lists the group titles; the Garmin Connect
+        // app has its own titles, in the same order (tools/make_project.py reads this list). The wrist raise extras stand
+        // in two groups here, where they are looked for; on the phone only once (WATCH_ONLY there).
+        mItems = [ 5,  0, 19, 1, 20, 21, 32, 22,  7,  23, 6, 11, 8,  13, 14, 25, 24,
+                   12, 18, 31, 15, 16, 17, 2, 3, 4, 24,  9,  30, 26, 27, 28, 29,  33 ]b;
+        mStarts = [ 0, 1, 8, 9, 13, 17, 27, 28, 33, 34 ]b;
         show();
     }
 

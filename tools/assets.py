@@ -131,7 +131,7 @@ def write_bmfont(font, name, outdir, face):
         fh.write("\n".join(lines) + "\n")
 
 
-SMALL_CHARS = "0123456789:%-.+/ABCDEFGHIJKLMNOPQRSTUVWXYZ \u00b0~"
+SMALL_CHARS = "0123456789:%-.+/>ABCDEFGHIJKLMNOPQRSTUVWXYZ \u00b0~"
 MID_CHARS = "0123456789-%\u00b0"
 MED_CHARS = "0123456789-%:./\u00b0"
 TIME_CHARS = "0123456789"
@@ -150,6 +150,9 @@ SMALL_ZERO = [
     "##...##",
     ".#####.",
 ]
+
+
+GREATER = ["##...", ".##..", "..##.", "...##", "..##.", ".##..", "##..."]      # ">": the font's own is a blob at this size
 
 
 def override_glyph(font, ch, rows, adv):
@@ -204,20 +207,25 @@ def add_line3_symbols(font, dy=0):
 # Wrist-raise digits (8 px): the drawn-small 8 read as a B, the 4 was a blob and the 1 twice as heavy as the rest.
 TINY = {"8": [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", "#...#", ".###."],
         "4": ["...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#.", "...#."],
-        "1": [".#", "##", ".#", ".#", ".#", ".#", ".#", ".#"]}
+        "1": [".#", "##", ".#", ".#", ".#", ".#", ".#", ".#"],
+        # the wrist-raise chart labels: v before the lowest value, n after the highest
+        "v": ["#####", ".###.", "..#..", ".....", ".....", ".....", "....."],
+        "n": ["....#..", "...###.", "..#####", ".......", ".......", ".......", "......."]}
 
 
 def all_fonts():
     small = build_font("SairaSemiCondensed-Bold.ttf", 14, SMALL_CHARS)
     override_glyph(small, "0", SMALL_ZERO[:small["base"]], 8)
+    override_glyph(small, ">", GREATER + ["....."] * 2, small["glyphs"][">"][3])
     g, xo, yo, adv = small["glyphs"][" "]
     small["glyphs"][" "] = (g, xo, yo, 4)
     add_line3_symbols(small)
     big = build_font("SairaSemiCondensed-Bold.ttf", 18, SMALL_CHARS)      # Chart layout "Big text"
+    override_glyph(big, ">", GREATER + ["....."] * 3, big["glyphs"][">"][3])
     add_line3_symbols(big, big["base"] - small["base"])
-    tiny = build_font("SairaSemiCondensed-SemiBold.ttf", 10, "0123456789-", tracking=1)
+    tiny = build_font("SairaSemiCondensed-SemiBold.ttf", 10, "0123456789-vn", tracking=1)
     for ch, rows in TINY.items():
-        override_glyph(tiny, ch, rows, len(rows[0]) + 2)
+        override_glyph(tiny, ch, rows, len(rows[0]) + {"v": 1, "n": 0}.get(ch, 2))
     return {
         "small": small,
         "mid": build_font("SairaSemiCondensed-ExtraBold.ttf", 26, MID_CHARS),
@@ -818,4 +826,11 @@ ICONS["T_UP"] = _tri(True)
 ICONS["T_DN"] = _tri(False)
 ICONS["K_DOT"] = _colon(True)
 ICONS["K_SQ"] = _colon(False)
-GLYPH_ONLY = [k for k in ICONS if k[:2] in ("MB", "MS", "AR") and k[2:].isdigit() or k in ("T_UP", "T_DN", "K_DOT", "K_SQ")]
+# shapes that were drawn with a call for each rectangle: a glyph takes no memory of the face
+_box = lambda w, h, nub: [["#" if (y in (0, h - 1) or x in (0, w - 1)) and x < w or x >= w and nub <= y < nub + 4 else "."
+                           for x in range(w + 2)] for y in range(h)]
+ICONS["K_OVER"] = from_art([".##.", "####"])                                     # a gauge over its goal
+ICONS["K_ROW"] = from_art(["###...", "####..", "#####.", "######", "#####.", "####..", "###..."])   # a row over its goal
+ICONS["K_BATT"] = from_art(_box(13, 10, 3))                                      # line 2's battery
+ICONS["K_BATC"] = from_art(_box(14, 8, 2))                                       # the circle's battery
+GLYPH_ONLY = [k for k in ICONS if k[:2] in ("MB", "MS", "AR") and k[2:].isdigit() or k in ("T_UP", "T_DN", "K_DOT", "K_SQ", "K_OVER", "K_ROW", "K_BATT", "K_BATC")]

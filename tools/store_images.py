@@ -1,5 +1,5 @@
 """The Connect IQ Store images (1.10 look): hero, a day with Context, two themes, your way, the adventure
-collage, an anatomy image per layout, and the 125 px app icon. The cover is made by store_covers_topo.py.
+how to read it, prayer times, weather help ... and the 125 px app icon. The cover is made by store_covers_topo.py.
 Faces come from preview.py (kept in step with the watch: bold date, line 3 at y 55, the warning box, the rail,
 the side gauges 2 px in); legend counts are read from the real option lists (settings_text.json).
 Run: SAIRA_FONT_DIR=<folder with the Saira TTFs> python3 tools/store_images.py  ->  store/*.png
@@ -17,6 +17,12 @@ TOOLS = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(os.path.dirname(TOOLS), "store")
 FD = os.environ.get("SAIRA_FONT_DIR", "/tmp/fonts")
 F = assets.all_fonts()
+# the Arabic and Hebrew words of the watch, as single characters (the same codes as in make_project.py)
+WORDS = {"asr": 4, "rajab": 13, "shkia": 24, "tevet": 29}
+for _w, _k in WORDS.items():
+    _im = Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "arabic" if _k < 19 else "hebrew", _w + ".png"))
+    F["small"]["glyphs"][chr(21888 + _k)] = PC.SM["glyphs"][chr(21888 + _k)] = (_im.convert("L").point(lambda p: 255 if p < 128 else 0), 0, 0, _im.size[0] + 1)
+word = lambda w: chr(21888 + WORDS[w])
 ORANGE, WHITE, MUTED, INK = (242, 96, 34), (245, 244, 240), (178, 182, 186), (24, 25, 27)
 DEG, UP, DN, PDN, MT = "\u00b0", "\u00a3", "\u00a4", "\u00a6", "\u00a9"
 T = json.load(open(os.path.join(TOOLS, "settings_text.json")))
@@ -53,8 +59,8 @@ def c_sun(t, left):
 
 def c_moon(age, pct):
     def f(dc):
-        PC.O.draw_moon(dc, PC.CX, PC.CY - 5, 12, age)
-        PC.centered(dc, PC.SM, pct, 45, hang_last=1)
+        PC.O.draw_moon(dc, PC.CX, PC.CY - 8, 12, age)
+        PC.centered(dc, PC.SM, pct, 42)
     return f
 
 
@@ -84,6 +90,9 @@ def face(spec, light=False):
     g = spec.get("gauges")
     v["gaugeL"], v["stress"] = g[0] if g else (9, 0)
     v["gaugeR"], v["bb"] = g[1] if g else (9, 0)
+    v["rangeL"], v["rangeR"] = spec.get("ranges") or (None, None)
+    if "fill" in spec:
+        v["fill"] = spec["fill"]
     l3 = spec.get("l3")
     v["slots"] = dict(icon=spec.get("icon", "moon"), text=spec.get("l1", ("", None)), value=spec.get("value"),
                       ramp=spec.get("ramp"), row3=(l3 if isinstance(l3, tuple) else ("text", l3)) if l3 else None)
@@ -286,79 +295,16 @@ NIGHT = dict(layout="rim", circle=(c_moon(10.5, "94%"), 94), time="21:48", l1=("
              value=("N_HEART_O", "48"), ramp=("N_MOON", 9), l3="SNOW IN 2H",
              cols=[("N_THERMO", "-10" + DEG), ("N_SNOW", "12"), ("F_BARO", "1006")],
              gauges=((GAUGE_MOON, 94), (GAUGE_BB, 30)), chart="pressure")
-OPTIONS = 720   # as in the store description (store/STORE.md)
+OPTIONS = 781   # as in the store description (store/STORE.md)
 SLOTS = 17   # line 1 icon + text, line 2 number + bar, the rail, line 3, circle, 2 gauges, 3 columns, chart / big text, 3 rows
 
 
 def options_total():
     keys = ["Line 1 icon", "Line 1 text", "Date format", "Line 2 number", "Line 2 bar", "Line 3", "Circle shows",
             "Left gauge", "Right gauge", "Column 1", "Column 2", "Column 3", "Chart shows", "Big text shows",
-            "Row 1", "Row 2", "Row 3", "Rail shows", "Layout", "Theme", "Minutes style", "Colon style", "Gauge style",
+            "Row 1", "Row 2", "Row 3", "Rail shows", "Layout", "Theme", "Gauge style", "Minutes style", "Colon style",
             "Wrist raise extras", "Time format"]
     return sum(len(T["o"][T["t"].index(k)]) for k in keys)
-
-
-def your_way():
-    out = gradient((236, 234, 228), (214, 210, 202))
-    d = ImageDraw.Draw(out)
-    d.text((86, 110), f"{OPTIONS} OPTIONS.", font=font(130), fill=INK)
-    d.text((86, 236), "YOUR WAY.", font=font(130), fill=ORANGE)
-    d.text((92, 404), f"{SLOTS} slots, two layouts. Show what you use, switch off the rest.", font=font(38, "SemiBold"), fill=(92, 92, 90))
-    for spec, (x, y) in ((ALPINE, (150, 480)), (SUNNY, (540, 530)), (NIGHT, (930, 480))):
-        sc = screen(face(spec), 2, pad=4, light=spec.get("light", False))
-        out.paste(sc, (x, y), sc)
-    stats = [(n("Circle shows"), "CIRCLE VIEWS"), (n("Line 3"), "LINE 3 READINGS"), (n("Column 1"), "COLUMN READINGS"),
-             (n("Left gauge"), "GAUGE READINGS"), (n("Row 1"), "ROW READINGS"), (8, "HISTORY CHARTS")]
-    for i, (num, label) in enumerate(stats):
-        x, y = 108 + (i % 3) * 420, 1010 + (i // 3) * 150
-        d.text((x, y), str(num), font=font(96), fill=ORANGE)
-        d.text((x + d.textlength(str(num), font=font(96)) + 22, y + 44), label, font=font(32), fill=INK)
-    footer(d, dark=False)
-    return out
-
-
-# ---------------------------------------------------------------- adventure collage (4 scenes, 720 each)
-SCENES = [
-    dict(name="ALPINE", tag="Altitude, freezing level and wind, at a glance.", colors=((18, 26, 34), (58, 80, 100)),
-         notes=[("0" + DEG + " AT 2400 M", "freezing level from the forecast"), ("FORCE 5", "the wind on the Beaufort scale"),
-                ("ALTITUDE CHART", "834 m of climb over the last 4 hours")], spec=ALPINE),
-    dict(name="RAIN", tag="When it starts, in big type, before you get wet.", colors=((14, 22, 32), (44, 64, 82)),
-         notes=[("RAIN IN 30M", "Context counts down to the rain"), ("NEXT 3 HOURS", "temperature, sky and rain chance"),
-                ("70% \u00b7 93%", "rain chance and humidity, side by side")],
-         spec=dict(layout="rim", circle="Next 3 hours", time="11:20", l1=("06.10", None), moonAge=7.4,
-                   value=("I_BOLT", "54"), ramp=("N_UMBRELLA", 7), l3=("wind", 270, "15 KMH"),
-                   cols=[("N_UMBRELLA", "70%"), ("F_DROP", "93%"), (("ARROW", 270), "15")],
-                   gauges=((GAUGE_HUM, 93), (GAUGE_RAIN, 70)), big="RAIN IN 30M")),
-    dict(name="SUN", tag="UV, daylight and solar charge, readable in full sun.", colors=((58, 36, 14), (160, 104, 42)),
-         notes=[("UV 9 HIGH", "Context: time for sun protection"), ("ROWS + LIGHT", "progress rows, dark on light"),
-                ("THE RAIL", "daylight gone, under the battery")], spec=SUNNY),
-    dict(name="NIGHT", tag="Moon, first light and snow on the way.", colors=((8, 10, 22), (30, 34, 74)),
-         notes=[("SNOW IN 2H", "when the snow should start"), ("FIRST 7:16", "first light for an early start"),
-                ("MOON 94%", "phase and how much of it is lit")], spec=NIGHT),
-]
-
-
-def scene(i, sc):
-    out = bands(*sc["colors"], (720, 720), seed=30 + i)
-    d = ImageDraw.Draw(out)
-    d.text((44, 40), f"{i + 1} / 4", font=font(18, "SemiBold"), fill=ORANGE)
-    d.text((40, 66), sc["name"], font=font(72), fill=WHITE)
-    d.text((46, 152), sc["tag"], font=font(23, "SemiBold"), fill=MUTED)
-    s = screen(face(sc["spec"]), 2, pad=4, light=sc["spec"].get("light", False))
-    out.paste(s, ((720 - s.width) // 2, 196), s)
-    for (k, t), x in zip(sc["notes"], (44, 268, 492)):
-        d.ellipse((x, 622, x + 8, 630), fill=ORANGE)
-        d.text((x + 16, 614), k, font=font(19), fill=WHITE)
-        for j, ln in enumerate(wrap(d, t, font(14, "SemiBold"), 190)):
-            d.text((x + 16, 640 + j * 17), ln, font=font(14, "SemiBold"), fill=MUTED)
-    return out
-
-
-def collage():
-    out = Image.new("RGB", (1440, 1440))
-    for i, sc in enumerate(SCENES):
-        out.paste(scene(i, sc), ((i % 2) * 720, (i // 2) * 720))
-    return out
 
 
 # ---------------------------------------------------------------- anatomy
@@ -382,8 +328,8 @@ def anatomy(layout):
              (2, (11, 35), None, "LINE 2", f"A number ({n('Line 2 number')} choices), a bar ({n('Line 2 bar')}) and the rail under them ({n('Rail shows')})"),
              (3, (11, 58), None, "LINE 3", f"{n('Line 3')} readings, Context and rain timing included"),
              (4, (117, 64), (126, 52), "CIRCLE", f"{n('Circle shows')} views: weather, next 3 hours, wind, moon, seconds and more"),
-             (5, (105, 70), None, "TIME", "12 or 24 h, 3 colon and 4 minute styles"),
-             (6, (11, 150), (5, 128), "SIDE GAUGES", f"Left and right, {n('Left gauge')} readings each, as a bar or blocks")]
+             (5, (105, 70), None, "TIME", "12 or 24 h, 5 colon styles, 17 minute styles: 13 fill up with a value"),
+             (6, (11, 150), (5, 128), "SIDE GAUGES", f"Left and right, {n('Left gauge')} readings each: a bar, or today's low, high and now")]
     if rim:
         zones += [(7, (64, 121), None, "COLUMNS", f"Three columns, {n('Column 1')} readings each"),
                   (8, (166, 151), (140, 160), "CHART OR BIG TEXT", f"8 histories over 1, 3 or 4 h, or any of {n('Big text shows')} readings in large type")]
@@ -444,17 +390,17 @@ PRESETS = [
     ("HIKER", "Chart layout",
      dict(layout="rim", circle=(c_weather("W_PARTLY", "9"), 40), time="08:14", l1=("SAT", "12"), moonAge=1.0,
           value=("battery", "81"), ramp=(None, 6), l3="LIGHT 9H20",
-          cols=[("N_GUST", "4"), ("N_FREEZE", "2400"), ("F_MOUNT", "1840")], gauges=((GAUGE_BB, 72), (GAUGE_DAY, 80)),
+          cols=[("N_GUST", "4"), ("N_FREEZE", "2400"), ("F_MOUNT", "1840")], ranges=(("N_FREEZE", 0, 24, 18), ("F_MOUNT", 8, 40, 37)), fill=94,
           series=[1120 + 720 * (i / 53.0) ** 1.2 + 18 * math.sin(i / 2.5) for i in range(54)]),
      [("Line 3", "Context"), ("Columns", "Wind force (Bft), Freezing lvl, Altitude"), ("Chart shows", "Altitude, 4 h"),
-      ("Side gauges", "Body Battery, Daylight left")]),
+      ("Side gauges", "Range: freezing level, Range: altitude today"), ("Minutes style", "Fill: Daylight left")]),
     ("RUNNER", "Rows layout",
      dict(layout="rows", circle=(PC.m_bb_ring, 64), time="18:42", l1=("WED", "09"), moonAge=1.0,
           value=("I_HEART", "62"), ramp=("I_RUN", 6), l3="DRY 12H+",
           rows=[("I_STEPS", "9204", 92, False), ("I_RUN", "96", 64, False), ("I_HEART", "62", 1, True)],
-          gauges=((GAUGE_STRESS, 28), (GAUGE_BB, 64))),
+          ranges=(("I_HEART", 3, 36, 7), ("I_BOLT", 27, 45, 31)), fill=92),
      [("Rows", "Steps vs goal, Intensity min/week, Heart rate zone"), ("Line 2 number", "Heart rate bpm"),
-      ("Line 3", "Rain / dry change"), ("Circle shows", "Body Battery")]),
+      ("Side gauges", "Range: heart rate, Range: Body Battery"), ("Minutes style", "Fill: Steps vs goal"), ("Circle shows", "Body Battery")]),
     ("MINIMAL", "Chart layout, the rest off",
      dict(layout="rim", circle=(c_weather("W_SUN", "21"), None), time="12:05", l1=("FRI", "18"), moonAge=1.0,
           value=("battery", "90"), ramp=None, l3=None, cols=[("I_STEPS", "6210"), None, ("I_HEART", "64")], gauges=None),
@@ -523,32 +469,132 @@ def raise_wrist():
     return out
 
 
-# ---------------------------------------------------------------- free, all of it
-FREE_POINTS = [("NO ACCOUNT", "Nothing to sign up for."), ("NO UNLOCK", "No trial, no code, no payment."),
-               ("NO ADS", "Just the face."), ("ALL 720 OPTIONS", "Every setting, from day one."),
-               ("NO WEATHER KEY", "Open-Meteo needs no key; Garmin weather works too.")]
+# ---------------------------------------------------------------- what's new: the day outlook
+NEW = dict(layout="rim", circle=(c_weather("W_PARTLY", "16"), 40), time="14:26", l1=("TUE", "12"), moonAge=13,
+           value=("battery", "76"), ramp=(None, 7), l3="DRY 12H+", chart="hr",
+           cols=[("I_STEPS", "6420"), ("I_HEART", "72"), ("F_MOUNT", "845")], gauges=((GAUGE_STRESS, 28), (GAUGE_BB, 64)))
+def c_day(day, icon, value):
+    """The circle's day outlook: the weekday, the weather, one value (as drawCircle)."""
+    def f(dc):
+        PC.centered(dc, PC.SM, day, 4)
+        px = assets.ICONS[icon]
+        PC.draw_px(dc, px, PC.CX - len(px[0]) // 2, 16 + (23 - len(px)) // 2)
+        PC.centered(dc, PC.SM, value, 40)
+    return f
 
 
-def free():
-    out = gradient((236, 234, 228), (214, 210, 202))
+DAY_LADDER = [("TODAY", "No day in front. A time: when it peaks.",
+               [("HIGH 24" + DEG + " 16:00", "the warmest hour"), ("RAIN 12MM", "the day's total"), ("7" + DEG + " WARMER", "than yesterday")]),
+              ("TOMORROW", "With the day in front.",
+               [("WED 5" + DEG + " COLDER", "than today"), ("WED GUST 62", "the strongest gust"),
+                ("WED FROST -3" + DEG, "after a day without"), ("WED 7H SUN", "hours of sunshine")])]
+
+
+def steps(d, items, y, width=540):
+    """Orange headings with a few words under each, down the left side."""
+    for k, t in items:
+        d.text((92, y), k, font=font(30), fill=ORANGE)
+        lines = wrap(d, t, font(27, "SemiBold"), width)
+        for j, ln in enumerate(lines):
+            d.text((92, y + 38 + j * 33), ln, font=font(27, "SemiBold"), fill=WHITE)
+        y += 38 + 33 * len(lines) + 18
+
+
+def whats_new():
+    out = gradient((16, 17, 19), (38, 42, 48))
     d = ImageDraw.Draw(out)
-    d.text((86, 110), "FREE.", font=font(150), fill=INK)
-    d.text((86, 254), "ALL OF IT.", font=font(150), fill=ORANGE)
-    sc = screen(face(HERO), 3, pad=6)
-    out.paste(sc, (1440 - sc.width - 70, 470), sc)
-    y = 500
-    for k, t in FREE_POINTS:
-        d.rounded_rectangle((92, y + 6, 128, y + 42), radius=8, fill=ORANGE)
-        d.line((100, y + 24, 108, y + 33, 121, y + 15), fill=WHITE, width=5)
-        d.text((150, y), k, font=font(40), fill=INK)
-        for j, ln in enumerate(wrap(d, t, font(27, "SemiBold"), 520)):
-            d.text((150, y + 50 + j * 32), ln, font=font(27, "SemiBold"), fill=(92, 92, 90))
-        y += 150
-    footer(d, dark=False)
+    d.text((86, 76), "KNOW YOUR DAY.", font=font(120), fill=WHITE)
+    d.text((92, 222), "NEW IN 1.12: ONE LINE FOR WHAT MAKES IT DIFFERENT", font=font(44), fill=ORANGE)
+    spec = dict(NEW, time="19:40", l3="WED 5" + DEG + " COLDER", circle=(c_weather("W_CLOUD", "11"), 10), big="DRY 12H+", chart=None, rail=None)
+    S, X, Y = 3, 80, 320
+    sc = screen(face(spec), S, pad=6)
+    out.paste(sc, (X, Y), sc)
+    d.rounded_rectangle((X + 6 + 8 * S, Y + 6 + 52 * S, X + 6 + 111 * S, Y + 6 + 71 * S), radius=12, outline=ORANGE, width=5)
+    steps(d, (("WHAT IT IS", "The one thing that sets a day apart. Today until 18:00, then tomorrow. Or always one of them."),
+              ("WHERE IT GOES", "On line 3, in large letters or in the circle."),
+              ("WHAT YOU DO", "New here? Nothing, it is on. Updating? Set Line 3 to Day outlook: auto.")), Y + sc.height + 26)
+    y = 316
+    for name, sub, rows in DAY_LADDER:
+        d.text((700, y), name, font=font(40), fill=ORANGE)
+        d.text((700 + d.textlength(name, font=font(40)) + 18, y + 14), sub, font=font(26, "SemiBold"), fill=MUTED)
+        y += 58
+        for msg, t in rows:
+            chip(out, (700, y), msg)
+            d.text((1116, y + 12), t, font=font(27, "SemiBold"), fill=WHITE)
+            y += 70
+        y += 32
+    d.text((700, y), "IN THE CIRCLE", font=font(40), fill=ORANGE)
+    d.text((700 + d.textlength("IN THE CIRCLE", font=font(40)) + 18, y + 14), "The day, its weather, one number.", font=font(26, "SemiBold"), fill=MUTED)
+    for i, c in enumerate((("TUE", "W_RAIN", "12MM"), ("WED", "W_WIND", "62"), ("WED", "W_SUN", "7H"))):
+        a = circle_layer((c_day(*c), None)).copy()
+        a[~INSIDE] = False
+        k = np.kron(a[0:62, 113:177 if a.shape[1] > 176 else 176], np.ones((3, 3), bool))
+        rgb = np.zeros(k.shape + (3,), np.uint8); rgb[:] = (10, 11, 12); rgb[k] = (236, 236, 228)
+        x, yy_ = 700 + i * 222, y + 64
+        m = Image.new("L", (k.shape[1], k.shape[0]), 0)
+        ImageDraw.Draw(m).ellipse((0, 0, k.shape[1] - 1, k.shape[0] - 1), fill=255)
+        out.paste(Image.fromarray(rgb), (x, yy_), m)
+        d.ellipse((x - 2, yy_ - 2, x + k.shape[1] + 1, yy_ + k.shape[0] + 1), outline=ORANGE, width=4)
+    footer(d)
     return out
 
 
-# ---------------------------------------------------------------- what's new: prayer times
+# ---------------------------------------------------------------- how to read it: what each sign means
+def tile(out, a, box, xy, W, H, k):
+    """The part box of a face at k x, centred on a dark tile of W x H at xy."""
+    x0, y0, x1, y1 = box
+    b = np.kron(a[y0:y1, x0:x1], np.ones((k, k), bool))
+    rgb = np.zeros(b.shape + (3,), np.uint8); rgb[:] = (10, 11, 12); rgb[b] = (236, 236, 228)
+    ImageDraw.Draw(out).rounded_rectangle((xy[0], xy[1], xy[0] + W, xy[1] + H), radius=20, fill=(10, 11, 12))
+    out.paste(Image.fromarray(rgb), (xy[0] + (W - b.shape[1]) // 2, xy[1] + (H - b.shape[0]) // 2))
+
+
+BARE = dict(cols=[None, None, None], chart=None)
+SIGNS = [("A BOX MEANS NOW", "Act on it. The ~ is a forecast, not measured.", dict(l3="GUST ~72 KMH", warn=True), (13, 52, 109, 71), 3),
+         ("DOTS IN THE CIRCLE", "The chance of rain. A full ring is 100%.", {}, (113, 0, 176, 62), 2),
+         ("THE LINE", "Solid is gone, dotted is left. Here: the daylight.", dict(rail=(64, False)), (12, 43, 108, 52), 3),
+         ("MINUTES FILL UP", "With a value you pick. Solid is reached, dotted is to go.", dict(fill=64, gauges=None, **BARE), (84, 72, 162, 118), 3),
+         ("LOW, HIGH, NOW", "The block is today's range, the wide mark is now.", dict(ranges=(("N_THERMO", 8, 40, 28), None), gauges=((9, 0), (9, 0)), **BARE), (0, 72, 18, 137), 2),
+         ("TWO DASHES", "No value yet: from the phone, GPS or a sensor.", dict(cols=[("I_HEART", "--"), None, None], gauges=None, chart=None), (70, 116, 106, 146), 3)]
+
+
+def how_to_read():
+    """The signs on the face, and what a wrist raise adds: the fifth store image."""
+    out = gradient((16, 17, 19), (38, 42, 48))
+    d = ImageDraw.Draw(out)
+    d.text((86, 76), "HOW TO READ IT.", font=font(120), fill=WHITE)
+    d.text((92, 222), "AND WHAT YOU SEE WHEN YOU RAISE YOUR WRIST", font=font(44), fill=ORANGE)
+    S, X, Y = 3, 80, 320
+    sc = screen(face(dict(RAISE, rail=(71, True), **{"raise": True})), S, pad=6)
+    out.paste(sc, (X, Y), sc)
+    def badge(cx, cy, n, r=20):
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=ORANGE, outline=(16, 16, 16), width=4)
+        ctext(d, cx, cy - 18, str(n), font(26), WHITE)
+    for n_, (px, py) in enumerate(((9, 47), (12, 106), (12, 156)), 1):
+        badge(X + 6 + px * S, Y + 6 + py * S, n_)
+    y = Y + sc.height + 22
+    d.text((92, y), "RAISE YOUR WRIST", font=font(36), fill=ORANGE)
+    y += 54
+    for n_, t in enumerate(("The seconds run along the line.", "The gauges show their exact value.", "The chart shows its lowest and highest."), 1):
+        badge(112, y + 23, n_)
+        d.text((146, y + 2), t, font=font(28, "SemiBold"), fill=WHITE)
+        y += 48
+    for j, ln in enumerate(wrap(d, "Switch on 2 and 3 in the settings: Wrist raise.", font(25, "SemiBold"), 540)):
+        d.text((92, y + 8 + j * 31), ln, font=font(25, "SemiBold"), fill=MUTED)
+    y += 58
+    d.text((92, y), "MAKE IT YOURS", font=font(36), fill=ORANGE)
+    for j, ln in enumerate(wrap(d, "In Garmin Connect on your phone, or on the watch: hold MENU, Watch Face, Customize, Settings.", font(27, "SemiBold"), 540)):
+        d.text((92, y + 50 + j * 33), ln, font=font(27, "SemiBold"), fill=WHITE)
+    for i, (name, t, spec, box, k) in enumerate(SIGNS):
+        y = 320 + i * 164
+        tile(out, face(dict(NEW, **spec)), box, (700, y), 300, 148, k)
+        d.text((1024, y + 8), name, font=font(34), fill=ORANGE)
+        for j, ln in enumerate(wrap(d, t, font(27, "SemiBold"), 346)):
+            d.text((1024, y + 54 + j * 32), ln, font=font(27, "SemiBold"), fill=WHITE)
+    footer(d)
+    return out
+
+
 def c_prayer(t, name, left):
     def f(dc):                                         # as drawCircle: the time, its name, the time left
         for text, y in ((t, 10), (name, 25), (left, 43)):
@@ -556,35 +602,230 @@ def c_prayer(t, name, left):
     return f
 
 
-NEW_TOP = dict(layout="rim", circle=(c_weather("W_PARTLY", "16"), 40), time="16:23", l1=("TUE", "22"), moonAge=13,
-               value=("battery", "76"), ramp=(None, 7), l3="", cols=[None, None, None], gauges=None)
-NEW_VIEWS = [("THE NEXT TIME, IN THE CIRCLE", "With the time left. Off until you choose a tradition.",
-              dict(circle=(c_prayer("18:05", "MAGHRIB", "-1H42"), None), l3="DRY 12H+"), (111, 0, 175, 62)),
-             ("OR ON LINE 3, OR IN BIG TEXT", "A countdown in the last hour.", dict(l3="ANGELUS -26M"), (10, 52, 108, 69)),
-             ("RELIGIOUS DATE", "Hijri or Hebrew date, or Orthodox fast days.", dict(l3="12 TEVET"), (10, 52, 108, 69)),
-             ("ALSO NEW: RECOVERY TIME", "Plus nautical dawn and dusk, and your position.", dict(l3="RECOVERY 18H"), (10, 52, 108, 69))]
+# ---------------------------------------------------------------- prayer times (times worked out by the face for 22 Dec 2026)
+PRAYERS = [("MUSLIM", "12 methods. The next prayer, the time left, and the Hijri date.", "13:08", "14:50", "ASR", "-1H42", "13 RAJAB"),
+           ("IN ARABIC OR HEBREW", "The same times and dates, in their own script.", "13:08", "14:50", word("asr"), "-1H42", word("rajab") + " 13"),
+           ("JEWISH", "Dawn, Shema, midday, candles, sunset, nightfall and the Hebrew date.", "16:14", "16:40", "SUNSET", "-26M", "12 TEVET"),
+           ("CATHOLIC", "The Angelus at 6, 12 and 18. Regina Caeli in Easter time.", "11:34", "12:00", "ANGELUS", "-26M", "DRY 12H+"),
+           ("HINDU", "Brahma Muhurta, sunrise, Rahu Kaal and sunset.", "14:24", "14:54", "RAHU", "-30M", "DRY 12H+"),
+           ("ORTHODOX", "Whether today is a fast day, in the new or the old calendar.", "10:20", "TODAY", "FAST DAY", "", "DRY 12H+")]
 
 
-def whats_new():
+def prayer_times():
     out = gradient((16, 17, 19), (38, 42, 48))
     d = ImageDraw.Draw(out)
-    d.text((92, 84), "NEW IN 1.10 (BETA FEATURE)", font=font(34), fill=ORANGE)
-    d.text((86, 124), "PRAYER TIMES.", font=font(120), fill=WHITE)
-    d.text((92, 270), "Catholic, Hindu, Jewish, Muslim or Orthodox. Calculated on the watch.", font=font(36, "SemiBold"), fill=MUTED)
+    d.text((86, 90), "PRAYER TIMES.", font=font(104), fill=WHITE)
+    d.text((92, 222), "Off until you choose a tradition. Worked out on the watch, no phone needed. Beta.", font=font(36, "SemiBold"), fill=MUTED)
+    for i, (name, t, clock, at, what, left, l3) in enumerate(PRAYERS):
+        a = face(dict(NEW, time=clock, circle=(c_prayer(at, what, left), None), l3=l3, l1=("TUE", "22"), chart=None))
+        x, y = 62 + (i % 3) * 446, 300 + (i // 3) * 440
+        b = np.kron(a[4:118, :], np.ones((2, 2), bool))
+        rgb = np.zeros(b.shape + (3,), np.uint8); rgb[:] = (10, 11, 12); rgb[b] = (236, 236, 228)
+        d.rounded_rectangle((x, y, x + 424, y + 256), radius=22, fill=(10, 11, 12))
+        out.paste(Image.fromarray(rgb), (x + 36, y + 14))
+        cx, cy, q = x + 36 + 145 * 2, y + 14 + 27 * 2, 63
+        d.arc((cx - q, cy - q, cx + q, cy + q), 0, 360, fill=ORANGE, width=3)
+        d.text((x + 4, y + 268), name, font=font(34), fill=ORANGE)
+        for j, ln in enumerate(wrap(d, t, font(26, "SemiBold"), 414)):
+            d.text((x + 4, y + 312 + j * 31), ln, font=font(26, "SemiBold"), fill=WHITE)
+    d.text((92, 1200), "Choose it under Prayer times, then set the Circle, Line 3 or Big text to \"Prayer times\".", font=font(30), fill=WHITE)
+    d.text((92, 1246), "For orientation: your local timetable goes first.", font=font(30, "SemiBold"), fill=MUTED)
+    footer(d)
+    return out
+
+
+# ---------------------------------------------------------------- first steps with the weather
+STEPS = [("KEEP YOUR PHONE NEAR", "The forecast comes through Garmin Connect on your phone, over Bluetooth."),
+         ("GIVE IT A POSITION", "Start an outdoor GPS activity for a minute. Once is enough."),
+         ("WAIT FOR THE FIRST UPDATE", "It comes by itself, every 30 minutes unless you change it. Until then you see Garmin's weather.")]
+CODES = [("NO GPS", "No position yet. Do step 2."), ("NO DATA", "No forecast yet. Wait for the next update."),
+         ("ERR-104", "No phone. Check Bluetooth and Garmin Connect."), ("ERR-2, -300", "No answer in time. It tries again."),
+         ("ERR429, 5xx", "Open-Meteo is busy. It tries again.")]
+
+
+def weather_help():
+    out = gradient((236, 234, 228), (214, 210, 202))
+    d = ImageDraw.Draw(out)
+    d.text((86, 90), "WEATHER, STEP BY STEP.", font=font(104), fill=INK)
+    d.text((92, 222), "Free, no account, no key. Forecast by Open-Meteo.", font=font(38, "SemiBold"), fill=(92, 92, 90))
+    y = 320
+    for i, (k, t) in enumerate(STEPS):
+        d.ellipse((92, y, 160, y + 68), fill=ORANGE)
+        ctext(d, 126, y + 7, str(i + 1), font(46), WHITE)
+        d.text((186, y - 4), k, font=font(40), fill=INK)
+        lines = wrap(d, t, font(28, "SemiBold"), 620)
+        for j, ln in enumerate(lines):
+            d.text((186, y + 46 + j * 34), ln, font=font(28, "SemiBold"), fill=(92, 92, 90))
+        y += 160
+    sc = screen(face(dict(NEW, circle="Next 3 hours", l3="RAIN IN 30M", cols=[(("ARROW", 270), "18"), ("N_UMBRELLA", "70%"), ("N_UV", "3")],
+                          ranges=(("N_THERMO", 8, 40, 28), ("N_GUST", 0, 38, 11)))), 2, pad=6)
+    out.paste(sc, (1440 - sc.width - 80, 330), sc)
+    d.text((92, 830), "IF THE CIRCLE SHOWS", font=font(40), fill=ORANGE)
+    for i, (k, t) in enumerate(CODES):
+        yy2 = 896 + i * 66
+        d.rounded_rectangle((92, yy2, 392, yy2 + 52), radius=10, fill=(16, 17, 18))
+        ctext(d, 242, yy2 + 5, k, font(34), (236, 236, 228))
+        d.text((420, yy2 + 8), t, font=font(30, "SemiBold"), fill=INK)
+    d.text((92, 1252), "Not listed here? Send me the number.", font=font(28, "SemiBold"), fill=(92, 92, 90))
+    footer(d, dark=False)
+    return out
+
+
+# ---------------------------------------------------------------- your way, and all of it free
+def c_heart(bpm):
+    def f(dc):
+        px = assets.ICONS["I_HEART"]
+        PC.draw_px(dc, px, PC.CX - 5, 8)
+        PC.centered(dc, PC.BIG, bpm, 21)
+        PC.centered(dc, PC.SM, "BPM", 45)
+    return f
+
+
+def variety():
+    """Six faces from the same app: (name, face)."""
+    day = dict(NEW, time="16:05", l3="5" + DEG + " COLDER", big="GUST ~72 KMH", bigwarn=True, chart=None, rail=(80, False))
+    run = dict(layout="rim", circle=(c_heart("148"), 78), time="18:27", l1=("THU", "14"), moonAge=4, icon="moon", value=("I_BOLT", "41"), ramp=(None, 3),
+               l3="LIGHT 48M", fill=82, rail=(90, False), gauges=((GAUGE_BB, 41), (GAUGE_BB, 41)),
+               ranges=(("I_HEART", 2, 44, 38), ("G_STRESS", 4, 30, 21)), cols=[("I_STEPS", "9840"), ("F_FLAME", "2310"), ("N_RECOVER", "18H")], chart="hr")
+    pray = dict(layout="rim", circle=(c_prayer("14:50", "ASR", "-1H42"), None), time="13:08", l1=("TUE", "22"), moonAge=13, value=("battery", "76"), ramp=(None, 7),
+                l3="13 RAJAB", rail=(55, False), gauges=((GAUGE_STRESS, 30), (GAUGE_BB, 72)), gaugeStyle=0, light=True,
+                cols=[("I_STEPS", "5210"), ("I_HEART", "68"), ("N_THERMO", "17" + DEG)], big="ASR 14:50")
+    return [("EVERY DAY", day), ("MOUNTAINS", ALPINE), ("SUMMER", SUNNY), ("TRAINING", run), ("PRAYER TIMES", pray), ("WINTER NIGHTS", NIGHT)]
+
+
+def options_free():
+    out = gradient((236, 234, 228), (214, 210, 202))
+    d = ImageDraw.Draw(out)
+    d.text((86, 52), f"{OPTIONS} OPTIONS.", font=font(112), fill=INK)
+    d.text((86, 160), "ALL OF THEM FREE.", font=font(112), fill=ORANGE)
+    d.text((92, 300), "Six faces, one app. Make your own: every part can change.", font=font(36, "SemiBold"), fill=(92, 92, 90))
+    for i, (name, spec) in enumerate(variety()):
+        sc = screen(face(spec), 2, pad=4, light=spec.get("light", False))
+        x, y = 104 + (i % 3) * 432, 366 + (i // 3) * 432
+        out.paste(sc, (x, y), sc)
+        ctext(d, x + sc.width // 2, y + sc.height + 6, name, font(30), INK)
+    for i, k in enumerate(["NO ACCOUNT", "NO UNLOCK CODE", "NO ADS", "NO WEATHER KEY"]):
+        x, y = 92 + [0, 300, 662, 890][i], 1248
+        d.rounded_rectangle((x, y, x + 40, y + 40), radius=8, fill=ORANGE)
+        d.line((x + 9, y + 20, x + 17, y + 30, x + 31, y + 10), fill=WHITE, width=5)
+        d.text((x + 54, y - 5), k, font=font(36), fill=INK)
+    footer(d, dark=False)
+    return out
+
+
+# ---------------------------------------------------------------- the five store images: context, layout (+ whats_new, options_free, prayer_times)
+def chip(out, xy, text, warn=False, k=3, W=396):
+    """A Context message as the watch draws it, k screen px per pixel, on a dark strip of width W."""
+    dc = Dc()
+    w = dc.text_w(PC.SM, text)
+    dc.text(4, 4, PC.SM, text)
+    if warn:
+        dc.invert(2, 3, w + 4, 15)
+    a = (np.asarray(dc.im.convert("L")) > 0)[1:20, 0:w + 8]
+    b = np.kron(a, np.ones((k, k), bool))
+    rgb = np.zeros(b.shape + (3,), np.uint8); rgb[:] = (10, 11, 12); rgb[b] = (236, 236, 228)
+    ImageDraw.Draw(out).rounded_rectangle((xy[0], xy[1], xy[0] + W, xy[1] + 19 * k), radius=12, fill=(10, 11, 12))
+    out.paste(Image.fromarray(rgb), (xy[0] + 8, xy[1]))
+
+
+LADDER = [("ACT NOW", "In a box: this needs you now.", True,
+           [("GUST ~72 KMH", "strong gusts within the hour"), ("TSTORM ~16:00", "a storm within the hour"), ("FREEZING RAIN", "ice on roads and trails")]),
+          ("PLAN AHEAD", "Plain text: good to know, no rush.", False,
+           [("RAIN IN 30M", "when the rain starts"), ("DRY IN 25M", "or when it stops"), ("LIGHT 25M", "daylight left today"),
+            ("SNOW >1800 M", "the snow line is near you")]),
+          ("ALL GOOD", "Nothing to worry about.", False, [("DRY 12H+", "no rain for 12 hours"), ("WED 5" + DEG + " WARMER", "what tomorrow brings")])]
+
+
+def context():
+    out = gradient((16, 17, 19), (38, 42, 48))
+    d = ImageDraw.Draw(out)
+    d.text((86, 76), "CONTEXT.", font=font(120), fill=WHITE)
+    d.text((92, 222), "ONE LINE THAT TELLS YOU WHAT MATTERS NEXT", font=font(44), fill=ORANGE)
+    spec = dict(NEW, time="11:20", l3="RAIN IN 30M", ramp=("N_UMBRELLA", 7), rail=(38, False),
+                cols=[(("ARROW", 270), "18"), ("N_UMBRELLA", "70%"), ("N_THERMO", "11" + DEG)], chart="pressure")
     S = 3
-    for i, (name, t, spec, (x0, y0, x1, y1)) in enumerate(NEW_VIEWS):
-        a = face(dict(NEW_TOP, **spec))[0:71, :]
-        h, w = a.shape
-        x, y = 70 + (i % 2) * 670, 360 + (i // 2) * 480
-        d.rounded_rectangle((x, y, x + 630, y + h * S + 40), radius=26, fill=(10, 11, 12))
-        big = np.kron(a, np.ones((S, S), bool))
-        rgb = np.zeros(big.shape + (3,), np.uint8); rgb[:] = (10, 11, 12); rgb[big] = (236, 236, 228)
-        ox, oy = x + (630 - w * S) // 2, y + 20
-        out.paste(Image.fromarray(rgb), (ox, oy))
-        d.rounded_rectangle((ox + x0 * S, oy + y0 * S, ox + x1 * S, oy + y1 * S), radius=10, outline=ORANGE, width=3)
-        d.text((x + 4, y + h * S + 64), name, font=font(34), fill=ORANGE if i == 0 else WHITE)
-        for j, ln in enumerate(wrap(d, t, font(26, "SemiBold"), 620)):
-            d.text((x + 4, y + h * S + 108 + j * 30), ln, font=font(26, "SemiBold"), fill=MUTED)
+    sc = screen(face(spec), S, pad=6)
+    X, Y = 80, 320
+    out.paste(sc, (X, Y), sc)
+    d.rounded_rectangle((X + 6 + 8 * S, Y + 6 + 52 * S, X + 6 + 110 * S, Y + 6 + 71 * S), radius=12, outline=ORANGE, width=5)
+    y = Y + sc.height + 26
+    for k, t in (("WHAT IT IS", "One line on the face: in large letters, or on line 3."),
+                 ("WHAT IT DOES", "It checks rain, storms, wind, ice, snow, heat, cold, air, daylight and air pressure, and shows only the most important message."),
+                 ("WHAT YOU DO", "Nothing. It is on from the start.")):
+        d.text((92, y), k, font=font(30), fill=ORANGE)
+        lines = wrap(d, t, font(27, "SemiBold"), 540)
+        for j, ln in enumerate(lines):
+            d.text((92, y + 38 + j * 33), ln, font=font(27, "SemiBold"), fill=WHITE)
+        y += 38 + 33 * len(lines) + 18
+    y = 316
+    for name, sub, warn, rows in LADDER:
+        d.text((700, y), name, font=font(40), fill=ORANGE)
+        d.text((700 + d.textlength(name, font=font(40)) + 18, y + 14), sub, font=font(26, "SemiBold"), fill=MUTED)
+        y += 58
+        for msg, t in rows:
+            chip(out, (700, y), msg, warn)
+            for j, ln in enumerate(wrap(d, t, font(27, "SemiBold"), 250)):
+                d.text((1116, y + (12 if d.textlength(t, font=font(27, "SemiBold")) <= 250 else -4) + j * 31), ln, font=font(27, "SemiBold"), fill=WHITE)
+            y += 70
+        y += 32
+    for j, ln in enumerate(["The ~ means forecast, not measured.", "Falling air pressure is noticed without a phone too."]):
+        d.text((700, 1196 + j * 38), ln, font=font(27, "SemiBold"), fill=MUTED)
+    footer(d)
+    return out
+
+
+ZONES = [((11, 17), None, "LINE 1", "An icon and the date, or one of {l1} readings."),
+         ((11, 35), None, "LINE 2", "A number and its small bar, both yours to choose."),
+         ((108, 47), None, "THE LINE", "Solid is gone, dotted is left: daylight, the day, or seconds."),
+         ((11, 60), None, "LINE 3", "The day outlook, Context, or any of {l3} readings."),
+         ((115, 10), (126, 14), "CIRCLE", "{ci} views. In the weather view, the dots show the chance of rain."),
+         ((102, 66), None, "TIME", "The minutes can fill up with a value: solid is reached, dotted is to go."),
+         ((13, 146), (6, 130), "LEFT GAUGE", "Here low, high and now: the block is today's range, the mark is now."),
+         ((164, 146), (171, 130), "RIGHT GAUGE", "Here a simple bar. {ga} readings on either side."),
+         ((64, 121), None, "COLUMNS", "Three numbers, {co} readings each."),
+         ((144, 168), (138, 163), "CHART", "8 histories over 1, 3 or 4 hours, or one message in large letters.")]
+
+
+def layout():
+    out = gradient((16, 17, 19), (38, 42, 48))
+    d = ImageDraw.Draw(out)
+    d.text((86, 76), "FIND YOUR WAY.", font=font(120), fill=WHITE)
+    d.text((92, 222), "EVERY NUMBERED PART IS YOURS TO CHANGE", font=font(44), fill=ORANGE)
+    spec = dict(NEW, time="14:26", l3="RAIN IN 3H", rail=(64, False), fill=64, circle=(c_weather("W_PARTLY", "9"), 40),
+                ranges=(("N_THERMO", 8, 40, 28), None), chart="pressure")
+    S, PX, PY = 4, 60, 310
+    a = face(spec)
+    sc = screen(a, S, pad=0)
+    out.paste(sc, (PX, PY), sc)
+    cnt = dict(l1=n("Line 1 text") - 1, l3=n("Line 3"), ci=n("Circle shows"), ga=n("Left gauge"), co=n("Column 1"))
+    LX, ly = 810, 306
+    for num, ((bx, by), target, title, t) in enumerate(ZONES, 1):
+        ax, ay = PX + bx * S, PY + by * S
+        if target:
+            tx, ty = PX + target[0] * S, PY + target[1] * S
+            d.line((ax, ay, tx, ty), fill=ORANGE, width=4)
+        d.ellipse((ax - 20, ay - 20, ax + 20, ay + 20), fill=ORANGE, outline=(16, 16, 16), width=4)
+        ctext(d, ax, ay - 18, str(num), font(26), WHITE)
+        d.ellipse((LX, ly + 2, LX + 42, ly + 44), fill=ORANGE)
+        ctext(d, LX + 21, ly + 4, str(num), font(28), WHITE)
+        d.text((LX + 58, ly - 2), title, font=font(33), fill=WHITE)
+        lines = wrap(d, t.format(**cnt), font(26, "SemiBold"), 1440 - LX - 58 - 46)
+        for j, ln in enumerate(lines):
+            d.text((LX + 58, ly + 38 + j * 30), ln, font=font(26, "SemiBold"), fill=MUTED)
+        ly += 38 + 30 * len(lines) + 12
+    # the other layout: only the lower part changes
+    b = face(dict(layout="rows", time="14:26", l1=("TUE", "12"), moonAge=13, value=("battery", "76"), ramp=(None, 7), l3="", circle=(c_weather("W_PARTLY", "9"), 40),
+                  rows=[("I_STEPS", "8432", 84, False), ("I_RUN", "96", 64, False), ("I_HEART", "92", 1, True)], gauges=None))[119:167, 24:152]
+    k = np.kron(b, np.ones((2, 2), bool))
+    rgb = np.zeros(k.shape + (3,), np.uint8); rgb[:] = (10, 11, 12); rgb[k] = (236, 236, 228)
+    d.rounded_rectangle((PX + 10, 1050, PX + 10 + k.shape[1] + 32, 1050 + k.shape[0] + 28), radius=18, fill=(10, 11, 12))
+    out.paste(Image.fromarray(rgb), (PX + 26, 1064))
+    x = PX + k.shape[1] + 72
+    d.text((x, 1048), "OR ROWS", font=font(36), fill=ORANGE)
+    for j, ln in enumerate(wrap(d, "Prefer progress bars? The Rows layout shows three of them instead of 9 and 10.", font(26, "SemiBold"), 380)):
+        d.text((x, 1092 + j * 31), ln, font=font(26, "SemiBold"), fill=WHITE)
+    d.text((92, 1226), "Set it in Garmin Connect or on the watch.", font=font(30), fill=WHITE)
+    d.text((92, 1266), "Raise your wrist to see the exact gauge values.", font=font(28, "SemiBold"), fill=MUTED)
     footer(d)
     return out
 
@@ -616,11 +857,11 @@ def battery():
     return out
 
 if __name__ == "__main__":
-    jobs = [("hero-1440x720.png", hero), ("context-day.png", context_day), ("two-themes.png", two_themes),
-            ("your-way.png", your_way), ("adventure-collage.png", collage),
-            ("anatomy-chart.png", lambda: anatomy("rim")), ("anatomy-rows.png", lambda: anatomy("rows")),
-            ("pick-a-start.png", pick_a_start), ("raise-your-wrist.png", raise_wrist), ("free.png", free),
-            ("whats-new.png", whats_new), ("battery.png", battery)]
+    jobs = [("hero-1440x720.png", hero), ("context.png", context), ("layout.png", layout), ("context-day.png", context_day), ("whats-new.png", whats_new),
+            ("how-to-read.png", how_to_read), ("anatomy-chart.png", lambda: anatomy("rim")),
+            ("anatomy-rows.png", lambda: anatomy("rows")), ("pick-a-start.png", pick_a_start),
+            ("weather-help.png", weather_help), ("prayer-times.png", prayer_times), ("raise-your-wrist.png", raise_wrist),
+            ("options-free.png", options_free), ("two-themes.png", two_themes), ("battery.png", battery)]
     for name, fn in jobs:
         print(f"{name:24s} {save(fn(), name) / 1024:7.1f} KB")
     app_icon().save(os.path.join(OUT, "app-icon-125.png"), optimize=True)

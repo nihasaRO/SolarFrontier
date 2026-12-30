@@ -72,7 +72,7 @@ def ink(f, s):
     return first, last
 
 
-def draw_time(dc, Fh, Fm, hh, mm, style, ampm=None, Ft=None, dither=False):
+def draw_time(dc, Fh, Fm, hh, mm, style, ampm=None, Ft=None, dither=False, fill=0):
     half = 0 if style == 0 else (3 if style == 3 else 2)
     if ampm and style == 0:
         half = 2
@@ -91,7 +91,7 @@ def draw_time(dc, Fh, Fm, hh, mm, style, ampm=None, Ft=None, dither=False):
     if dither:
         # mirrors the watch: solid minutes, then every other pixel knocked out, clipped to the minutes
         x0, x1 = 88 + half + 4, 88 + half + 4 - mf + ml
-        for yy in range(74, 115):
+        for yy in range(74, 115 - int(fill * 41 / 100.0 + 0.5)):   # fill: the solid part from below, in % (Fill styles)
             for xx in range(x0, x1 + 1):
                 if (xx + yy) % 2 == 0:
                     dc.d.point((xx, yy), fill=0)
@@ -122,10 +122,26 @@ GLYPHS = ["G_STRESS", "I_BOLT", "G_BATT", "G_SOLAR", "G_STEPS", "G_INT", "G_FLOO
           "F_DROP", "N_UMBRELLA", "N_CLOUD", "N_MOON", "N_UV", "G_INT", "N_AIR"]
 
 
+def range_gauge(dc, left, icon, lo, hi, now):
+    """Mirrors drawRange: low, high and now as px (0..48) from the bottom of the strip."""
+    x = 4 if left else 168
+    for y in range(85, 134, 3):
+        dc.fill(x + 2, y, 1, 1)
+    dc.fill(x, 133 - hi, 5, hi - lo + 1)
+    y = 133 - now
+    dc.d.rectangle((x - 2, y - 2, x + 6, y + 2), fill=0)
+    dc.fill(x - 3, y - 1, 11, 3)
+    icon_box(dc, icon, 2 if left else 163, 73, 11, 9)
+
+
 def side_gauges(dc, v, awake=False):
     """Mirrors drawSideGauges: bar (Enduro style) or 12 blocks, ticks at 25/50/75 %, glyph on top."""
     blocks = v.get("gaugeStyle", 0) == 1
     for left, kind, value in ((True, v.get("gaugeL", 0), v["stress"]), (False, v.get("gaugeR", 1), v["bb"])):
+        rg = v.get("rangeL" if left else "rangeR")
+        if rg:
+            range_gauge(dc, left, *rg)
+            continue
         if kind == 9:
             continue
         if blocks:
@@ -212,9 +228,9 @@ def top_block(dc, F, v, night, slots=None):
         lw = dc.text_w(s, r3[1]); x = 60 - lw // 2
         if x + lw > 106:
             x = 106 - lw
-        dc.text(max(8, x), 55, s, r3[1])
+        dc.text(max(1, x), 55, s, r3[1])
         if v.get("warn"):                             # 1.9.25 warning box: 2 px around the capitals
-            dc.invert(max(8, x) - 2, 54, lw + 4, 15)
+            dc.invert(max(1, x) - 2, 54, lw + 4, 15)
         return
     if isinstance(r3, tuple) and r3[0] == "wind":
         ww = 12 + dc.text_w(s, r3[2]); x = 60 - ww // 2
@@ -288,9 +304,9 @@ def rim_lower(dc, F, v, awake):
         h = 1 + int((b - lo) * 19 / (hi - lo)); dc.fill(35 + 2 * i, 168 - h, 1, h)
     if chart_minmax:                                   # wrist raise: lowest at the left edge, highest at the right edge
         hiT, loT = v["chartRange"]; lw, hw = dc.text_w(F["tiny"], loT), dc.text_w(F["tiny"], hiT)
-        dc.d.rectangle((16, 145, 16 + lw + 8, 154), fill=0); dc.d.rectangle((150 - hw, 145, 158, 154), fill=0)
-        dc.fill(17, 148, 5, 1); dc.fill(18, 149, 3, 1); dc.fill(19, 150, 1, 1); dc.text(23, 146, F["tiny"], loT)
-        dc.text(151 - hw, 146, F["tiny"], hiT); dc.fill(155, 148, 1, 1); dc.fill(154, 149, 3, 1); dc.fill(153, 150, 5, 1)
+        dc.d.rectangle((18, 147, 18 + lw + 8, 157), fill=0); dc.d.rectangle((148 - hw, 147, 156, 157), fill=0)
+        dc.fill(19, 150, 5, 1); dc.fill(20, 151, 3, 1); dc.fill(21, 152, 1, 1); dc.text(25, 148, F["tiny"], loT)
+        dc.text(149 - hw, 148, F["tiny"], hiT); dc.fill(153, 150, 1, 1); dc.fill(152, 151, 3, 1); dc.fill(151, 152, 5, 1)
 
 
 def render(v, F, layout="rows", state="normal"):
@@ -307,7 +323,7 @@ def render(v, F, layout="rows", state="normal"):
         arc(dc, v["rain"])
     top_block(dc, F, v, night, v.get("slots"))
     draw_time(dc, F["time"], F["time"], v.get("hh", "16"), v.get("mm", "23"),
-              v.get("colon", 2 if layout == "rows" else 3), v.get("ampm"), F["tiny"], dither=not light and not v.get("solidMinutes"))
+              v.get("colon", 2 if layout == "rows" else 3), v.get("ampm"), F["tiny"], dither="fill" in v or (not light and not v.get("solidMinutes")), fill=v.get("fill", 0))
     if not night:
         side_gauges(dc, v, awake)
         (rows_lower if layout == "rows" else rim_lower)(dc, F, v, awake)

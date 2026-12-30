@@ -11,12 +11,12 @@ module Cfg {
     const ROW1 = 2;            // ROW2 = 3, ROW3 = 4 (Rows layout)
     const ROW2 = 3;
     const ROW3 = 4;
-    const THEME = 5;
+    const THEME = 5;           // 0 dark, 1 light (2 and 3, up to 1.11: the same with bar gauges; loadAll converts them)
     const MINUTES = 6;
     const CIRCLE = 7;
     const ZONE = 8;            // 2nd time zone: 0 Zulu, then UTC-12 .. UTC+14 with the half-hour zones (in order)
-    const WX_SOURCE = 9;
-    const WX_INTERVAL = 10;
+    const WX_SOURCE = 9;       // 0 Garmin; 1.. Open-Meteo, one option per update interval (WX_MINUTES)
+                               // 10 is retired (the interval, now part of WX_SOURCE): no property, no menu entry
     const COLON = 11;
     const LAYOUT = 12;         // 0 Rows, 1 Chart
     const GAUGE_L = 13;        // side gauges, shared by both layouts
@@ -31,7 +31,7 @@ module Cfg {
     const R3 = 22;             // line 3: next sun, both sun times, time zone, pressure, high/low, altitude, steps, ...
     const TIMEFMT = 23;        // watch setting, 24 hours, 12 hours, 12 hours with a leading zero
     const WRIST = 24;          // wrist raise detail bits: 1 = Rows details off, 2 = side-gauge values off, 4 = chart min/max off
-    const GAUGE_STYLE = 25;    // side gauges: 0 bar (Enduro style), 1 blocks
+    const GAUGES = 25;         // side gauge style: 0 blocks, 1 bar
     const CD_DAY = 26;         // countdown target date and time
     const CD_MONTH = 27;
     const CD_YEAR = 28;        // option 0 = 2026
@@ -41,7 +41,9 @@ module Cfg {
     const SECS = 32;           // the rail: 0 seconds after a wrist raise, 1 daylight, 2 the day, 3..16 the line 2
                                // bar's readings (without its Off), 17 off
     const FAITH = 33;          // prayer times: 0 off, 1 Angelus, 2 / 3 Orthodox fasts (new / old calendar), 4 Hindu, 5 Jewish,
-                               // 6.. Muslim, one per calculation method, 13.. with the Hanafi Asr (tools/faith_data.json)
+                               // 6.. Muslim, one per calculation method, 13..15 with the Hanafi Asr, 16..18 in Arabic,
+                               // 19 Jewish in Hebrew, 20..25 more Muslim ones in Arabic, 26.. more in English (tools/faith_data.json);
+                               // shown in another order: tools/make_project.py, display_order
     const COUNT = 34;          // (35 made Garmin's own table of settings jump from 0.7 to 1.2 kB of the face's memory)
 
     // row metrics (Rows layout)
@@ -67,6 +69,7 @@ module Cfg {
     const GA_MOVE = 7;
     const GA_DAYLIGHT = 8;
     const GA_OFF = 9;
+    const GA_RANGE = 17;       // from here on the range gauges (drawRange)
 
     // "Off" options and other indexes used by the view
     const CORNER_STORM = 7;
@@ -122,14 +125,17 @@ module Cfg {
     const CM_NOTIF = 13;
     const CM_BATTERY = 14;
     const CM_PRAY = 17;            // the next prayer time (beta)
+    const CM_DAY = 18;             // the day outlook: 18 auto, 19 today, 20 tomorrow
+    const R3_DAY = 54;             // the same three on line 3 and in the big text
     const CM_SEC = 16;             // seconds after a wrist raise (after Off, so stored values keep their meaning)
 
-    // weather update intervals in minutes, matching the WX_INTERVAL options
-    const WX_MINUTES = [ 15, 20, 30, 45, 60, 5, 10 ]b;        // options 5 and 6 appended; shown in order of minutes
+    // minutes between forecasts, matching the WX_SOURCE options (0: Garmin weather, nothing to fetch)
+    const WX_MINUTES = [ 0, 30, 5, 10, 15, 20, 45, 60 ]b;     // (1 was plain "Open-Meteo": the old default interval)
     const L1 = [ 3, 4, 5, 6, 10, 11, 13, 15, 16, 18, 21, 25, 26, 27, 33, 34, 48 ]b;    // line 1 text options 3.. -> line-3 metric
 
-    const DEFAULTS = [ 0, 0, 0, 1, 2, 0, 0, 0, 0, 1, 2, 2, 1, 0, 1, 1, 0, 12, 1, 0, 0, 0, 47, 0, 7, 1, 24, 11, 0, 36, 0, 4, 0, 0 ]b;
-    const COUNTS = [ 8, 7, 18, 18, 18, 2, 4, 18, 37, 2, 7, 3, 2, 17, 17, 50, 50, 50, 26, 20, 8, 15, 54, 4, 8, 2, 31, 12, 21, 96, 7, 54, 18, 16 ]b;
+    const FILL = [ 1, 2, 4, 6, 15, 5, 7, 8, 13, 11, 10, 14, 16 ]b;      // the gauge values the minutes can fill up with (minutes styles 4..)
+    const DEFAULTS = [ 0, 0, 0, 1, 2, 0, 0, 0, 0, 1, 0, 2, 1, 0, 1, 1, 0, 12, 25, 0, 0, 0, 54, 0, 7, 0, 24, 11, 0, 36, 0, 47, 0, 0 ]b;
+    const COUNTS = [ 8, 7, 18, 18, 18, 2, 17, 21, 37, 8, 0, 5, 2, 29, 29, 50, 50, 50, 26, 20, 8, 15, 57, 4, 8, 2, 31, 12, 21, 96, 7, 57, 18, 30 ]b;
 
     // (the menu's groups live in SettingsMenu.mc, so they take memory only while the menu is open)
 
@@ -152,9 +158,19 @@ module Cfg {
 
 
     function loadAll() {
+        try {                                        // up to 1.11 the theme held the gauge style too: 2 and 3, bar gauges
+            var t = Application.Properties.getValue("k5");
+            if (t instanceof Lang.Number && t > 1) {
+                set(GAUGES, 1);
+                set(THEME, t & 1);
+            }
+        } catch (e) {
+        }
         var a = new [COUNT]b;                                       // every value fits in a byte
         for (var i = 0; i < COUNT; i += 1) {
-            a[i] = get(i);
+            if (i != 10) {
+                a[i] = get(i);
+            }
         }
         return a;
     }

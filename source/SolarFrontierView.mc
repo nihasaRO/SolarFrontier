@@ -39,6 +39,9 @@ class SolarFrontierView extends WatchUi.WatchFace {
                              2, 3, 1, 0, 3, 3, 3, 3, 5, 6, 6, 3, 7, 6, 4, 6, 7, 6, 6, 6,
                              0, 7, 7, 4, 3, 3, 4, 3, 4, 3, 3, 4, 1, 2 ]b;
 
+    // Where the weather summary keeps a day's high, low, condition, snow, rain, gust, UV, sunshine and air: today, tomorrow
+    private const OUTLOOK = [ 12, 13, 45, 46, 25, 42, 24, 47, 48, 18, 19, 20, 53, 49, 50, 51, 52, 54 ]b;
+
     // Row layout
     private const ROW_Y = 123;       // first row top
     private const ROW_PITCH = 15;
@@ -61,7 +64,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
     private var restHr;            // resting heart rate from the user profile
     private var watchTemp;         // the watch's own temperature sensor, C
     private var wxNote;           // why there is no weather data ("NO DATA", "NO GPS", "ERR..."), or null
-    private var wx;                // the weather summary (40 values, WeatherService.mc), never null after initialize
+    private var wx;                // the weather summary (58 values, WeatherService.mc), never null after initialize
     private var wxTs = null;      // timestamp of the applied weather data (null: none applied)
     private var sunRead = -1000;   // when the position and sun times were last worked out (seconds)
     private var l1code = -1;       // the line-3 metric shown in line 1, or -1
@@ -98,10 +101,9 @@ class SolarFrontierView extends WatchUi.WatchFace {
     private var battDays;
     private var solarNow;
     private var awake = false;     // true for the few seconds after a wrist raise
+    private var rng;               // range gauges: per side the day and metric, today's lowest and highest value (track())
     private var ctxWarn = false;   // the last Context message asks for action now (drawn boxed)
     private var chartWait = 0;     // redraws left before the chart is rebuilt after a menu (0: none pending)
-    private var arcX;              // dotted-arc positions inside the subscreen
-    private var arcY;
     private var fBig;              // Chart layout "Big text" (only loaded in that mode)
     private var bigCode = -1;      // the line-3 metric shown as big text, or -1
 
@@ -113,9 +115,12 @@ class SolarFrontierView extends WatchUi.WatchFace {
     private var solarLastMin = -1;
     private var solarSaveCount = 0;
 
-    // Subscreen geometry; replaced by WatchUi.getSubscreen() when available
-    private var subCx = 145;
-    private var subCy = 31;
+    // The circle (subscreen): its centre as WatchUi.getSubscreen() gives it on this watch (x 113, 62 px wide), and the 30 dots of its arc,
+    // clockwise from the top: all x, then all y (tools/arc.py). Another watch needs its own numbers.
+    private const SUB_X = 144;
+    private const SUB_Y = 31;
+    private const ARC = [ 144, 149, 154, 159, 164, 167, 170, 171, 171, 170, 167, 164, 159, 154, 149, 144, 138, 133, 128, 123, 120, 117, 116, 116, 117, 120, 123, 128, 133, 138,
+                          3, 4, 5, 8, 12, 17, 22, 28, 33, 39, 44, 49, 53, 56, 57, 58, 57, 56, 53, 49, 44, 39, 33, 28, 22, 17, 12, 8, 5, 4 ]b;
 
     // Refreshed once a minute
     private var lastMinute = -1;
@@ -133,8 +138,6 @@ class SolarFrontierView extends WatchUi.WatchFace {
     private var locLon;
 
     // Sun times
-    private var sunriseText = "--:--";
-    private var sunsetText = "--:--";
     private var sunriseMin = -1;
     private var pray;              // prayer times (beta): [ minute, name, minute, name ... ] in order, or null
     private var faithDate;         // the religious date (or the Orthodox fast), as text, or null
@@ -144,8 +147,22 @@ class SolarFrontierView extends WatchUi.WatchFace {
 
     function initialize() {
         WatchFace.initialize();
+        // The first start after an update from 1.11 or older (its stored forecast is shorter): should the watch have put
+        // the new default of line 3 in place of the old one, which no older version could have chosen, the three
+        // defaults that changed go back to the old ones (Context, the heart rate chart, high and low as big text).
+        var old = stored("wx");
+        if (old instanceof Lang.Array && old.size() < 58 && Cfg.get(Cfg.R3) == Cfg.R3_DAY) {
+            Cfg.set(Cfg.R3, 47);
+            Cfg.set(Cfg.CHART, 1);
+            Cfg.set(Cfg.BIG, 4);
+        }
+        old = null;
         cfg = Cfg.loadAll();
-        wx = new [40];
+        wx = new [58];
+        rng = stored("rng");
+        if (!(rng instanceof Lang.Array) || rng.size() != 6) {
+            rng = [ 0, 0, 0, 0, 0, 0 ];
+        }
         wx[31] = 0;
         applyTheme();
         // icon per row metric, in Cfg.RW_* order
@@ -153,25 +170,6 @@ class SolarFrontierView extends WatchUi.WatchFace {
         if (saved instanceof Lang.Array && saved.size() >= 2) {
             locLat = saved[0];
             locLon = saved[1];
-        }
-    }
-
-    // Screen geometry only; fonts and layout resources are loaded by onShow, which always follows.
-    function onLayout(dc as Dc) as Void {
-        var box = WatchUi.getSubscreen();
-        if (box != null) {
-            subCx = box.x + box.width / 2;
-            subCy = box.y + box.height / 2;
-        }
-        // the arc's dots, clockwise from the top (after the circle's position is known)
-        arcX = new [30]b;                                // positions fit in a byte
-        arcY = new [30]b;
-        for (var i = 0; i < 30; i += 1) {
-            var a = (i * 12 - 90) * Math.PI / 180.0;
-            var x = (subCx + 28 * Math.cos(a) + 0.5).toNumber();
-            var y = (subCy + 28 * Math.sin(a) + 0.5).toNumber();
-            arcX[i] = (x > subCx) ? x - 1 : x;
-            arcY[i] = (y > subCy) ? y - 1 : y;
         }
     }
 
@@ -217,14 +215,9 @@ class SolarFrontierView extends WatchUi.WatchFace {
 
         dc.setColor(bg, bg);
         dc.clear();
-        dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+        ink(dc, fg);
 
         drawCircle(dc, now, clock);
-        var av = arcValue(cfg[Cfg.CIRCLE], now, clock);
-        if (av != null && av < 0) {
-            av = 0;
-        }
-        drawArc(dc, av);
         drawTopBlock(dc, now);
         drawTime(dc, clock);
 
@@ -273,38 +266,41 @@ class SolarFrontierView extends WatchUi.WatchFace {
         solarNow = st.solarIntensity;
     }
 
+    // (wd, cf: local copies of wx and cfg. Reading a local takes 3 bytes less code than a field, and some functions read
+    // them 40 times: 0.7 kB in all.)
+
     // ------------------------------------------------------------ once a minute
 
     private function refreshMinute(now) as Void {
+        var cf = cfg;
         var nowSec = now.value();
-        l1code = (cfg[Cfg.TOP_TEXT] >= 3) ? Cfg.L1[cfg[Cfg.TOP_TEXT] - 3] : -1;
-        bigCode = (cfg[Cfg.LAYOUT] == 1 && cfg[Cfg.CHART] == 25) ? cfg[Cfg.BIG] : -1;
+        l1code = (cf[Cfg.TOP_TEXT] >= 3) ? Cfg.L1[cf[Cfg.TOP_TEXT] - 3] : -1;
+        bigCode = (cf[Cfg.LAYOUT] == 1 && cf[Cfg.CHART] == 25) ? cf[Cfg.BIG] : -1;
         // a skipped read (little memory) or an empty one keeps the last value, so gauges never go blank
-        var nv;
         if (nowSec - outRead > 900) {                    // read at wrist raises and sleep (readOutside); in a redraw
             outRead = nowSec;                            // only when that has not happened for 15 minutes, and then
             readSlow();                                  // every 15 minutes, not every minute
         }
         if (!hrLive) {                                   // readHrNow's answer (no second activity snapshot):
                                                          // the history only stands in for a missing live value
-            nv = newest(Cfg.CH_HR);
-            hrNewest = (nv != null) ? nv : hrNewest;
+            hrNewest = newest(Cfg.CH_HR, hrNewest);
         }
-        var circle = cfg[Cfg.CIRCLE];
-        var rim = cfg[Cfg.LAYOUT] == 1;
+        var circle = cf[Cfg.CIRCLE];
+        var rim = cf[Cfg.LAYOUT] == 1;
         altitude = null;
         if (circle == Cfg.CM_ALTITUDE || (rim && colWants(Cfg.FI_ALTITUDE)) || lineShows(5) || lineShows(41)
+                || gaugeWants(Cfg.GA_RANGE + 4) || gaugeWants(Cfg.GA_RANGE + 5)
                 || lineShows(47)) {                    // (Context: the snow line)
             altitude = altNow;                           // live first (no history read); the history only stands in
             if (altitude == null) {
-                altitude = newest(Cfg.CH_ALTITUDE);
+                altitude = newest(Cfg.CH_ALTITUDE, null);
             }
             if (altitude != null && elevFt) {
                 altitude = altitude * 3.28084;
             }
         }
         if (circle == Cfg.CM_PRESSURE || (rim && (colWants(Cfg.FI_PRESSURE) || colWants(34))) || lineShows(3)
-                || lineShows(28) || lineShows(44) || cfg[Cfg.CORNER] == Cfg.CORNER_STORM) {
+                || lineShows(28) || lineShows(44) || gaugeWants(Cfg.GA_RANGE + 6) || cf[Cfg.CORNER] == Cfg.CORNER_STORM) {
             pressShown = true;
             readPressure(nowSec);                        // keeps the last value if no new sample came in
         } else {
@@ -316,14 +312,13 @@ class SolarFrontierView extends WatchUi.WatchFace {
             recordSolar(nowSec);                         // (SpO2 and the watch temperature: readSlow)
         }
         readWeatherAndSun();
-        var ct = System.getClockTime();
-        var cm = ct.hour * 60 + ct.min;
-        if (nowSec - sunRead > 21600 || faithKey != cfg[Cfg.FAITH]
+        var cm = nowMinute();
+        if (nowSec - sunRead > 21600 || faithKey != cf[Cfg.FAITH]
                 || (faithKey > 0 && (cm == 0 || cm == sunsetMin))) {
             updateSun();                                 // safety net: no wake-up for 6 hours; prayer times: a new setting,
         }                                                // midnight (new day) and sunset (new Jewish date)
         checkWeatherAge(nowSec);
-        var want = (cfg[Cfg.WX_SOURCE] == 1) ? (wxRetry ? 5 : Cfg.WX_MINUTES[cfg[Cfg.WX_INTERVAL]]) : 0;   // after an error: every 5 min
+        var want = (wxRetry && cf[Cfg.WX_SOURCE] > 0) ? 5 : Cfg.WX_MINUTES[cf[Cfg.WX_SOURCE]];   // after an error: every 5 min
         if (regMinutes < 0) {
             var r = stored("wxReg");
             regMinutes = (r instanceof Lang.Number) ? r : 0;
@@ -346,8 +341,8 @@ class SolarFrontierView extends WatchUi.WatchFace {
             restHr = (prof != null) ? prof.restingHeartRate : null;
         }
         if (rim) {
-            if (cfg[Cfg.CHART] / 3 == Cfg.CH_SOLAR) {
-                chartBars = computeChart(Cfg.CH_SOLAR, chartSpan(), nowSec);
+            if (cf[Cfg.CHART] / 3 == Cfg.CH_SOLAR) {
+                chartBars = computeChart(chartSpan(), nowSec);
             } else {
                 updateChart(nowSec);                         // a few minutes of history, not the whole window
             }
@@ -378,14 +373,15 @@ class SolarFrontierView extends WatchUi.WatchFace {
     // Top block: three slots chosen in settings (row 1 icon + text, row 2 value + bar, row 3).
     // Defaults: moon + date, battery + solar ramp, next sun event.
     private function drawTopBlock(dc as Dc, now) as Void {
-        var icon = cfg[Cfg.CORNER];
+        var cf = cfg;
+        var icon = cf[Cfg.CORNER];
         var cw = (icon == 3) ? 0 : 17;
         var x;
-        if (cfg[Cfg.TOP_TEXT] >= 3 || cfg[Cfg.TOP_TEXT] == 1) {
+        if (cf[Cfg.TOP_TEXT] >= 3 || cf[Cfg.TOP_TEXT] == 1) {
             // a short metric (as in line 3), or the thunderstorm forecast (option 1, replaced the 2nd time zone);
             // the icon only when both fit line 1's ~73 px
-            var lt = (cfg[Cfg.TOP_TEXT] == 1) ? stormText(true) : line3Text(Cfg.L1[cfg[Cfg.TOP_TEXT] - 3], now);
-            var lw = dc.getTextWidthInPixels(lt, fSmall);
+            var lt = (cf[Cfg.TOP_TEXT] == 1) ? stormText(true) : line3Text(Cfg.L1[cf[Cfg.TOP_TEXT] - 3], now);
+            var lw = wide(dc, lt);
             var iw = (cw > 0 && cw + lw <= 73) ? cw : 0;
             x = 64 - (iw + lw) / 2;
             if (x < 29) {
@@ -394,12 +390,12 @@ class SolarFrontierView extends WatchUi.WatchFace {
             if (iw > 0) {
                 drawCornerItem(dc, icon, x, now);
             }
-            dc.drawText(x + iw, 13, fSmall, lt, Graphics.TEXT_JUSTIFY_LEFT);
-        } else if (cfg[Cfg.TOP_TEXT] == Cfg.TOPTEXT_OFF) {
+            txt(dc, x + iw, 13, lt);
+        } else if (cf[Cfg.TOP_TEXT] == Cfg.TOPTEXT_OFF) {
             drawCornerItem(dc, icon, 58, now);   // icon alone, centred
         } else {
-            var g = Gregorian.info(now, Time.FORMAT_SHORT);
-            var fmt = cfg[Cfg.DATE];
+            var g = civil(now);
+            var fmt = cf[Cfg.DATE];
             // words in the small font, numbers in the bold medium font (as the default TUE 06): w the word, n the number
             var n = g.day.format("%02d");
             var w = DAYS.substring(3 * (g.day_of_week - 1), 3 * g.day_of_week);
@@ -418,9 +414,9 @@ class SolarFrontierView extends WatchUi.WatchFace {
                 w = "";
                 n = g.month.format("%02d") + "/" + n;             // US: month / day
             }
-            var wW = (w.length() > 0) ? dc.getTextWidthInPixels(w, fSmall) + 4 : 0;
+            var wW = (w.length() > 0) ? wide(dc, w) + 4 : 0;
             n = glyphs(0, n);
-            var nW = dc.getTextWidthInPixels(n, fSmall);
+            var nW = wide(dc, n);
             if (cw + wW + nW > 73) {                           // too wide with the icon (DAY 349): the date alone,
                 cw = 0;                                        // as for line-3 texts, clear of the circle
             }
@@ -433,12 +429,12 @@ class SolarFrontierView extends WatchUi.WatchFace {
             }
             x += cw;
             if (fmt == 1) {                                    // number first: 06 OCT
-                dc.drawText(x + nW + 4, 13, fSmall, w, Graphics.TEXT_JUSTIFY_LEFT);
+                txt(dc, x + nW + 4, 13, w);
             } else {
-                dc.drawText(x, 13, fSmall, w, Graphics.TEXT_JUSTIFY_LEFT);
+                txt(dc, x, 13, w);
                 x += wW;
             }
-            dc.drawText(x, 11, fSmall, n, Graphics.TEXT_JUSTIFY_LEFT);
+            txt(dc, x, 11, n);
         }
 
         drawRow2(dc);
@@ -447,7 +443,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
         // "Rail shows"): the seconds after
         // a wrist raise (3 px bar, the face redraws every second then), or at all times daylight, the day, or one of
         // the line 2 bar's readings (1 px line); dots for the rest. Off or no value: the plain line.
-        drawRail(dc, railValue(), cfg[Cfg.SECS] == 0);
+        drawRail(dc, railValue(), cf[Cfg.SECS] == 0);
 
         drawRow3(dc, now);
     }
@@ -455,39 +451,24 @@ class SolarFrontierView extends WatchUi.WatchFace {
     // Row 2: a short value (battery draws its own icon) and a 10-bar signal ramp; any ramp
     // other than solar gets a glyph. Shifts left when wide, so it never reaches the ring.
     private function drawRow2(dc as Dc) as Void {
-        var vk = cfg[Cfg.R2_VALUE];
-        var vIcon = null;
-        var text;
-        if (vk == 1) {
-            vIcon = Ic.F_BATT;
-            text = (battDays != null) ? num(battDays) + "D" : "--";
-        } else if (vk == 2) {
-            vIcon = Ic.I_BOLT;
-            text = num(bodyBattery);
-        } else if (vk == 3) {
-            vIcon = Ic.F_ZIG;
-            text = num(stress);
-        } else if (vk == 4) {
-            vIcon = Ic.F_MAIL;
-            text = num(notifs);
-        } else if (vk == 5) {
-            vIcon = Ic.I_HEART;
-            text = num(hrNow);
-        } else if (vk == Cfg.R2V_RESTHR) {
-            vIcon = Ic.N_HEART_O;
-            text = num(restHr);
-        } else {
-            text = num(battery);
+        var cf = cfg;
+        var vk = cf[Cfg.R2_VALUE];
+        // battery days, Body Battery, stress, notifications, heart rate, resting heart rate: the columns' icons and texts
+        var q = (vk == 0 || vk == Cfg.R2V_OFF) ? [ null, num(battery) ] : column([ 9, 10, 11, 8, 12, 20 ]b[vk - 1]);
+        var vIcon = q[0];
+        var text = q[1];
+        if (vk == 1 && battDays != null) {
+            text += "D";
         }
         var valueOn = vk != Cfg.R2V_OFF;
-        var rk = cfg[Cfg.R2_RAMP];
+        var rk = cf[Cfg.R2_RAMP];
         var rampOn = rk != Cfg.R2R_OFF;
         if (!valueOn && !rampOn) {
             return;
         }
-        var lit = rampOn ? rampLit(rk) : 0;
+        var on = rampOn ? rampLit(rk) : 0;
         var glyph = rampOn ? Ic.RAMP[rk] : 255;
-        var tw = valueOn ? dc.getTextWidthInPixels(text, fSmall) : 0;
+        var tw = valueOn ? wide(dc, text) : 0;
         var vw = valueOn ? ((vIcon == null) ? 19 : 15) : 0;
         var gw = (glyph == 255) ? 0 : 11;
         var w = vw + tw + (valueOn && rampOn ? 6 : 0) + gw + (rampOn ? 29 : 0);
@@ -503,14 +484,10 @@ class SolarFrontierView extends WatchUi.WatchFace {
         } else if (vIcon == null) {                 // battery icon, filled with charge
             if (battery < 15) {               // low: icon and number inverted, on a filled box
                 dc.fillRectangle(x - 2, 29, vw + tw + 2, 14);
-                dc.setColor(bg, Graphics.COLOR_TRANSPARENT);
+                ink(dc, bg);
             }
-            dc.drawRectangle(x, 31, 13, 10);
-            dc.fillRectangle(x + 13, 34, 2, 4);
-            var fill = (battery * 9.0 / 100.0 + 0.5).toNumber();
-            if (fill > 9) {
-                fill = 9;
-            }
+            drawIcon(dc, Ic.K_BATT, x, 30);
+            var fill = lit(battery, 9);
             if (fill > 0) {
                 dc.fillRectangle(x + 2, 33, fill, 6);
             }
@@ -518,8 +495,8 @@ class SolarFrontierView extends WatchUi.WatchFace {
             drawIconBox(dc, vIcon, x, 30, 11, 11);
         }
         if (valueOn) {
-            dc.drawText(x + vw, 30, fSmall, text, Graphics.TEXT_JUSTIFY_LEFT);
-            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);    // (after a low battery's inverted box)
+            txt(dc, x + vw, 30, text);
+            ink(dc, fg);    // (after a low battery's inverted box)
         }
         if (!rampOn) {
             return;
@@ -530,7 +507,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
             rx += gw;
         }
         for (var i = 0; i < 10; i += 1) {
-            if (i < lit) {
+            if (i < on) {
                 dc.fillRectangle(rx + 3 * i, 39 - i, 2, 2 + i);
             } else {
                 dc.fillRectangle(rx + 3 * i, 40, 2, 1);
@@ -608,14 +585,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
         } else {
             return hrZone(hrNow) * 2;
         }
-        if (v == null) {
-            return 0;
-        }
-        var lit = (v * 10 / 100.0 + 0.5).toNumber();
-        if (lit > 10) {
-            lit = 10;
-        }
-        return (lit < 0) ? 0 : lit;
+        return lit(v, 10);
     }
 
     // Line 3: plain text in the small font; pictograms (sun, triangles, mountain, steps, the dot)
@@ -629,18 +599,18 @@ class SolarFrontierView extends WatchUi.WatchFace {
         var x;
         if (r3 == 7) {                                       // wind: direction arrow + speed
             var wt = speedText(wx[5]);
-            x = 60 - (12 + dc.getTextWidthInPixels(wt, fSmall)) / 2;
+            x = 60 - (12 + wide(dc, wt)) / 2;
             drawArrowSmall(dc, x + 4, 61, wx[6]);
-            dc.drawText(x + 12, 55, fSmall, wt, Graphics.TEXT_JUSTIFY_LEFT);
+            txt(dc, x + 12, 55, wt);
             return;
         }
         var lt = line3Text(r3, now);
-        var lw = dc.getTextWidthInPixels(lt, fSmall);
+        var lw = wide(dc, lt);
         x = ((r3 <= 6) ? 62 : 60) - lw / 2;
         if (x + lw > 106) {                                  // keep clear of the circle's ring
             x = 106 - lw;
         }
-        lineText(dc, (x < 8) ? 8 : x, 55, fSmall, lt, Graphics.TEXT_JUSTIFY_LEFT, r3);   // centred between rail and time
+        lineText(dc, (x < 1) ? 1 : x, 55, fSmall, lt, Graphics.TEXT_JUSTIFY_LEFT, r3);   // centred between rail and time
     }
 
     // Line 3 and big text: the text, and when it is a Context warning (code 47), boxed: a filled box with the
@@ -650,10 +620,10 @@ class SolarFrontierView extends WatchUi.WatchFace {
             var w = dc.getTextWidthInPixels(t, f);
             // 2 px above and below the capitals (drawn 1 px under y), 3 px left and right of the ink
             dc.fillRectangle(((j == Graphics.TEXT_JUSTIFY_CENTER) ? x - w / 2 : x) - 2, y - 1, w + 4, (f == fBig) ? 16 : 15);
-            dc.setColor(bg, Graphics.COLOR_TRANSPARENT);
+            ink(dc, bg);
         }
         dc.drawText(x, y, f, t, j);
-        dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+        ink(dc, fg);
     }
 
     // Row-1 icon slot: 0 moon, 1 phone, 2 notifications, 3 none, 4 alarm, 5 Do Not Disturb, 6 Bluetooth.
@@ -661,28 +631,16 @@ class SolarFrontierView extends WatchUi.WatchFace {
     private function drawCornerItem(dc as Dc, corner, x, now) as Void {
         if (corner == 0) {
             drawIcon(dc, Ic.MS0 + moonGlyph(now.value(), 8), x, 11);
-        } else if (corner == 1) {
-            drawIconBox(dc, phoneOn ? Ic.C_PHONE : Ic.C_PHONE_X, x, 11, 13, 13);
-        } else if (corner == 2) {
-            if (notifs > 0) {
-                drawIconBox(dc, Ic.F_MAIL, x, 11, 13, 13);
-            }
-        } else if (corner == 4) {
-            if (alarmsOn) {
-                drawIconBox(dc, Ic.S_ALARM, x, 11, 13, 13);
-            }
-        } else if (corner == 5) {
-            if (dndOn) {
-                drawIconBox(dc, Ic.S_DND, x, 11, 13, 13);
-            }
-        } else if (corner == 6) {
-            if (phoneOn) {
-                drawIconBox(dc, Ic.S_BT, x, 11, 13, 13);
-            }
-        } else if (corner == Cfg.CORNER_STORM) {
-            if (pressureDrop > 300.0) {                     // more than 3 hPa lost in 3 hours
-                drawIconBox(dc, Ic.S_STORM, x, 11, 13, 13);
-            }
+            return;
+        }
+        // phone (crossed out without it), notifications, none, alarm, do not disturb, Bluetooth, more than 3 hPa lost in 3 h
+        var on = [ true, notifs > 0, false, alarmsOn, dndOn, phoneOn, pressureDrop > 300.0 ][corner - 1];
+        var icon = [ Ic.C_PHONE, Ic.F_MAIL, 0, Ic.S_ALARM, Ic.S_DND, Ic.S_BT, Ic.S_STORM ]b[corner - 1];
+        if (corner == 1 && !phoneOn) {
+            icon = Ic.C_PHONE_X;
+        }
+        if (on) {
+            drawIconBox(dc, icon, x, 11, 13, 13);
         }
     }
 
@@ -701,27 +659,19 @@ class SolarFrontierView extends WatchUi.WatchFace {
         var zone = -1;       // 0..5 for the heart-rate row
         // the level (0..100) is the side gauge's; the extra rows follow the gauge list one place earlier
         var level = (kind == Cfg.RW_HR) ? null : gaugeValue((kind > Cfg.RW_OFF) ? kind - 1 : ROW_GA[kind]);
-        var text;
-        if (kind > Cfg.RW_OFF) {
-            text = (kind == Cfg.RW_OFF + 5) ? num(wx[11]) : ((kind == Cfg.RW_OFF + 6) ? num(minutesToday())
-                   : ((kind == Cfg.RW_OFF + 7) ? num(wx[29]) : pctText(level)));
-        } else if (kind == Cfg.RW_STEPS) {
-            text = compact(actInfo().steps);
-        } else if (kind == Cfg.RW_INTENSITY) {
-            var wk = actInfo().activeMinutesWeek;
-            text = (wk == null) ? "--" : num(wk.total);
-        } else if (kind == Cfg.RW_HR) {
-            var hr = hrNow;
-            text = num(hr);
-            zone = hrZone(hr);
-        } else if (kind == Cfg.RW_FLOORS) {
-            text = num(actInfo().floorsClimbed);
+        // the text is the same column's (12: heart rate), or the level
+        var text = [ 0, 2, 12, 10, 11, 5, 255, 255, 255, 255, 255, 255, 255, 255, 255, 30, 1, 255 ]b[kind];
+        if (text != 255) {
+            text = column(text)[1];
+        } else if (kind == Cfg.RW_OFF + 7) {
+            text = num(wx[29]);
         } else if (kind == Cfg.RW_MOVE) {
             text = num((level == null) ? null : level / 20);
-        } else if (kind == Cfg.RW_DAYLIGHT) {
-            text = daylightText();
         } else {
-            text = (kind == Cfg.RW_BATTERY || kind == Cfg.RW_SOLAR) ? pctText(level) : num(level);   // BB, stress
+            text = (kind == Cfg.RW_DAYLIGHT) ? daylightText() : pctText(level);
+        }
+        if (kind == Cfg.RW_HR) {
+            zone = hrZone(hrNow);
         }
 
         // Wrist raise: goal rows show their percentage, the heart-rate row its zone
@@ -729,7 +679,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
         if (detailsRows() && goalRow && level != null) {
             text = num(level) + "%";
         } else if (detailsRows() && kind == Cfg.RW_HR && zone > 0) {
-            text = "Z" + zone.format("%d");
+            text = "Z" + zone;
         }
 
         if (kind == Cfg.RW_HR && (hrZones == null || hrNow == null)) {
@@ -739,30 +689,13 @@ class SolarFrontierView extends WatchUi.WatchFace {
         } else if (level == null) {
             dc.fillRectangle(ROW_BAR_X, y + 5, 69, 1);          // no data: a hairline, not 0 %
         } else {
-            var cells = 0;
-            if (level != null) {
-                cells = (level * 10 / 100.0 + 0.5).toNumber();
-                if (cells > 10) {
-                    cells = 10;
-                }
-                if (cells < 0) {
-                    cells = 0;
-                }
-            }
-            drawMeter(dc, ROW_BAR_X, y + 2, 10, 6, cells, Ic.M_D6);
+            // over goal: the last cell is an arrowhead pointing past the end of the bar
+            drawMeter(dc, ROW_BAR_X, y + 2, (level > 100) ? 9 : 10, 6, lit(level, 10), Ic.M_D6);
             if (level > 100) {
-                // over goal: the last cell becomes an arrowhead pointing past the end of the bar
-                var ax = ROW_BAR_X + 63;
-                dc.setColor(bg, bg);
-                dc.fillRectangle(ax, y + 2, 6, 7);
-                dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-                dc.fillRectangle(ax, y + 2, 3, 7);
-                dc.fillRectangle(ax + 3, y + 3, 1, 5);
-                dc.fillRectangle(ax + 4, y + 4, 1, 3);
-                dc.fillRectangle(ax + 5, y + 5, 1, 1);
+                drawIcon(dc, Ic.K_ROW, ROW_BAR_X + 63, y + 1);
             }
         }
-        dc.drawText(ROW_VALUE_R - dc.getTextWidthInPixels(text, fSmall), y, fSmall, text, Graphics.TEXT_JUSTIFY_LEFT);
+        txt(dc, ROW_VALUE_R - wide(dc, text), y, text);
     }
 
 
@@ -773,11 +706,49 @@ class SolarFrontierView extends WatchUi.WatchFace {
         return a * 100.0 / b;
     }
 
+    // Shared by the bars, gauges, arcs and meters: a percentage as 0..n lit parts, rounded (0 without a value).
+    private function lit(v, n) {
+        if (v == null) {
+            return 0;
+        }
+        var l = (v * n / 100.0 + 0.5).toNumber();
+        return (l > n) ? n : ((l < 0) ? 0 : l);
+    }
+
+    // The time now in seconds, and the date and clock time of a moment.
+    private function secs() {
+        return Time.now().value();
+    }
+
+    private function civil(moment) {
+        return Gregorian.info(moment, Time.FORMAT_SHORT);
+    }
+
+    // The width of a text in the small font (and its other sizes).
+    private function wide(dc as Dc, t) {
+        return dc.getTextWidthInPixels(t, fSmall);
+    }
+
+    // Minutes since midnight.
+    private function nowMinute() {
+        var t = System.getClockTime();
+        return t.hour * 60 + t.min;
+    }
+
+    // Small text from its left end, and the drawing colour back to normal.
+    private function txt(dc as Dc, x, y, t) as Void {
+        dc.drawText(x, y, fSmall, t, Graphics.TEXT_JUSTIFY_LEFT);
+    }
+
+    private function ink(dc as Dc, c) as Void {
+        dc.setColor(c, Graphics.COLOR_TRANSPARENT);
+    }
+
     // Solid cells for what is done, dithered cells (an icon glyph) for what remains.
-    private function drawMeter(dc as Dc, x, y, cells, cellW, lit, ditherIcon) as Void {
+    private function drawMeter(dc as Dc, x, y, cells, cellW, on, ditherIcon) as Void {
         for (var i = 0; i < cells; i += 1) {
             var cx = x + i * (cellW + 1);
-            if (i < lit) {
+            if (i < on) {
                 dc.fillRectangle(cx, y, cellW, 7);
             } else {
                 drawIcon(dc, ditherIcon, cx, y);
@@ -798,40 +769,29 @@ class SolarFrontierView extends WatchUi.WatchFace {
 
     // Share of today's daylight still to come, 0..100.
     private function daylightLeft() {
-        if (sunriseMin < 0 || sunsetMin <= sunriseMin) {
-            return null;
-        }
-        var t = System.getClockTime();
-        var m = t.hour * 60 + t.min;
-        if (m <= sunriseMin) {
-            return 100;
-        }
-        if (m >= sunsetMin) {
-            return 0;
-        }
-        return (sunsetMin - m) * 100.0 / (sunsetMin - sunriseMin);
+        var d = sunsetMin - sunriseMin;
+        return (sunriseMin < 0 || d <= 0) ? null : lightMinutes() * 100.0 / d;
+    }
+
+    // Minutes of today's daylight still to come: all of it before sunrise, 0 after sunset.
+    private function lightMinutes() {
+        var m = nowMinute();
+        m = sunsetMin - ((m > sunriseMin) ? m : sunriseMin);
+        return (m < 0) ? 0 : m;
     }
 
     // Daylight still to come, as "7H28".
     private function daylightText() {
-        if (sunriseMin < 0 || sunsetMin <= sunriseMin) {
-            return "--";
-        }
-        var t = System.getClockTime();
-        var m = t.hour * 60 + t.min;
-        var left = sunsetMin - ((m > sunriseMin) ? m : sunriseMin);
-        if (left < 0) {
-            left = 0;
-        }
-        return hm(left);
+        return (sunriseMin < 0 || sunsetMin <= sunriseMin) ? "--" : hm(lightMinutes());
     }
 
     // ------------------------------------------------------------ Rim layout
 
     // Loads the Rim-only resources when Rim is selected and frees them otherwise.
     private function loadLayoutResources() as Void {
-        if (cfg[Cfg.LAYOUT] == 1) {
-            if (cfg[Cfg.CHART] == 25) {
+        var cf = cfg;
+        if (cf[Cfg.LAYOUT] == 1) {
+            if (cf[Cfg.CHART] == 25) {
                 if (fBig == null) {
                     fBig = WatchUi.loadResource(Rez.Fonts.Big);
                 }
@@ -839,7 +799,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
                 fBig = null;
             }
 
-            if (cfg[Cfg.CHART] / 3 == Cfg.CH_SOLAR) {
+            if (cf[Cfg.CHART] / 3 == Cfg.CH_SOLAR) {
                 if (solarBuf == null) {
                     initSolar();                         // 240 readings: only for the solar chart
                 }
@@ -879,23 +839,20 @@ class SolarFrontierView extends WatchUi.WatchFace {
     // 0..100 metrics usable in every bar and gauge: humidity, rain chance, cloud cover,
     // moon illumination, UV index (11+ = full).
     private function pctMetric(i) {
-        if (i == 0) {
-            return wx[3];
-        } else if (i == 1) {
-            return wx[14];
-        } else if (i == 2) {
-            return wx[8];
+        var wd = wx;
+        if (i < 3) {
+            return wd[[ 3, 14, 8 ]b[i]];                 // humidity, rain chance, clouds
         } else if (i == 3) {
-            return moonLit(Time.now().value());
+            return moonLit(secs());
         } else if (i == 5) {
             return ratioRaw(minutesToday(), dailyGoal());
         } else if (i == 6) {
-            return (wx[29] == null) ? null : wx[29] * 50 / 3;   // six levels: GOOD fills 1/6, so it never looks empty
+            return (wd[29] == null) ? null : wd[29] * 50 / 3;   // six levels: GOOD fills 1/6, so it never looks empty
         }
-        if (wx[11] == null) {
+        if (wd[11] == null) {
             return null;
         }
-        var u = wx[11] * 100.0 / 11.0;
+        var u = wd[11] * 100.0 / 11.0;
         return (u > 100.0) ? 100.0 : u;
     }
 
@@ -903,12 +860,13 @@ class SolarFrontierView extends WatchUi.WatchFace {
     // 0 UV, 1 steps left to goal, 2 watch temperature, 3 pressure change over 3 h, 4 days to new moon,
     // 5 days to the next solstice or equinox.
     private function lateText(i, labelled) {
+        var wd = wx;
         var v = null;
         var l = "";                                      // the label before and the unit after (line 3, line 1, big text)
         var u = "";
         if (i == 0) {
             l = "UV ";
-            v = num(wx[11]);
+            v = num(wd[11]);
         } else if (i == 1) {
             var info = actInfo();
             var left = (info.stepGoal == null || info.steps == null) ? null : info.stepGoal - info.steps;
@@ -923,72 +881,72 @@ class SolarFrontierView extends WatchUi.WatchFace {
             u = " HPA";
         } else if (i == 4) {
             l = "NEW MOON ";
-            v = (SYNODIC - moonAge(Time.now().value())).toNumber().format("%d") + "D";
+            v = "" + (SYNODIC - moonAge(secs())).toNumber() + "D";
         } else if (i == 6) {                                 // when it turns wet or dry
             return wetText(labelled, minsLeft());
         } else if (i == 7) {                                 // air quality 1..6
-            if (wx[29] == null && wx[32] != null) {
-                return (labelled ? "AIR ERR" : "E") + wx[32];       // the air quality request failed: show why
+            if (wd[29] == null && wd[32] != null) {
+                return (labelled ? "AIR ERR" : "E") + wd[32];       // the air quality request failed: show why
             }
             l = "AIR ";
-            v = num(wx[29]);
-            if (labelled && wx[29] != null && wx[29] >= 1 && wx[29] <= 6) {
-                v = ((wx[36] != null && (wx[36] & 4) == 4)           // North America: the US words
+            v = num(wd[29]);
+            if (labelled && wd[29] != null && wd[29] >= 1 && wd[29] <= 6) {
+                v = ((wd[36] != null && (wd[36] & 4) == 4)           // North America: the US words
                      ? [ "GOOD", "MODERATE", "SENSITIVE", "UNHEALTHY", "VERY BAD", "HAZARDOUS" ]
-                     : [ "GOOD", "FAIR", "MODERATE", "POOR", "V.POOR", "EXTREME" ])[wx[29] - 1];
+                     : [ "GOOD", "FAIR", "MODERATE", "POOR", "V.POOR", "EXTREME" ])[wd[29] - 1];
             }
         } else if (i == 8) {                                 // Body Battery (replaced its 2-hour change)
             l = "BB ";
             v = num(bodyBattery);
         } else if (i == 9) {                                 // tonight's low (tomorrow's minimum; replaced sun elevation)
             l = "NIGHT ";
-            v = degText(wx[19]);
+            v = degText(wd[19]);
         } else if (i == 10) {                                // UV max today
             l = "UV MAX ";
-            v = num(wx[24]);
+            v = num(wd[24]);
         } else if (i == 11) {                                // rain total today (mm or in)
             l = "RAIN ";
-            v = (wx[25] == null) ? "--" : (tempF ? (wx[25] / 25.4).format("%.2f") : ((wx[25] < 10) ? wx[25].format("%.1f") : num(wx[25])));
+            v = (wd[25] == null) ? "--" : (tempF ? (wd[25] / 25.4).format("%.2f") : ((wd[25] < 10) ? wd[25].format("%.1f") : num(wd[25])));
             u = tempF ? " IN" : " MM";
         } else if (i == 12) {                                // metres descended today (replaced the storm energy metric)
             l = "DOWN ";
             v = extraText(33);
             u = eUnit();
         } else if (i == 13) {                                // pollen (Europe, in season): type and level, or level 0-4
-            if (!labelled || wx[30] == null) {
-                return labelled ? "POLLEN --" : num(wx[30]);
+            if (!labelled || wd[30] == null) {
+                return labelled ? "POLLEN --" : num(wd[30]);
             }
-            return (wx[30] == 0) ? "NO POLLEN"
-                : [ "ALDER", "BIRCH", "GRASS", "MUGWORT", "OLIVE", "RAGWEED" ][wx[31]] + " " + [ "", "LOW", "MOD", "HIGH", "V.HI" ][wx[30]];
+            return (wd[30] == 0) ? "NO POLLEN"
+                : [ "ALDER", "BIRCH", "GRASS", "MUGWORT", "OLIVE", "RAGWEED" ][wd[31]] + " " + [ "", "LOW", "MOD", "HIGH", "V.HI" ][wd[30]];
         } else if (i == 14) {                                // freezing level (m or ft)
             l = "0\u00b0 AT ";
-            v = (wx[27] == null) ? "--" : num(ft(wx[27]));
+            v = num(ft(wd[27]));
             u = eUnit();
         } else if (i == 15) {                                // new snow, next 24 hours (cm or in)
             l = "SNOW ";
             v = "--";
-            if (wx[28] != null) {
-                var sn = tempF ? wx[28] / 2.54 : wx[28];
+            if (wd[28] != null) {
+                var sn = tempF ? wd[28] / 2.54 : wd[28];
                 v = (sn < 10) ? sn.format("%.1f") : num(sn);
             }
             u = tempF ? " IN" : " CM";
         } else if (i == 16) {                                // freezing level relative to the watch's altitude
-            if (wx[27] == null || altitude == null) {
+            if (wd[27] == null || altitude == null) {
                 return "0\u00b0 --";
             }
-            var d = ft(wx[27]) - altitude;                   // altitude is already in the user's units
+            var d = ft(wd[27]) - altitude;                   // altitude is already in the user's units
             // up triangle: the freezing level is above you; down: you are already above it
             return "0\u00b0 " + ((d < 0) ? "\u00a4" : "\u00a3") + num(d.abs()) + eUnit();
         } else if (i == 17) {                                // cold exposure: feels-like and wind together
-            return degText(wx[4]) + "\u00a8" + speedText(wx[5]);
+            return degText(wd[4]) + "\u00a8" + speedText(wd[5]);
         } else if (i == 18) {                                // seconds: after a wrist raise the face redraws every
             return awake ? "SEC " + System.getClockTime().sec.format("%02d") : "SEC --";   // second; asleep: --
         } else if (i == 19) {                                // pressure in inches of mercury, with the trend
             return trendGlyph() + ((pressure == null) ? "--" : (pressure / 3386.39).format("%.2f") + " INHG");
         } else if (i == 20) {                                // wind in knots
-            return "WIND " + ((wx[5] == null) ? "--" : num(wx[5] * 1.94384)) + " KN";
+            return "WIND " + ((wd[5] == null) ? "--" : num(wd[5] * 1.94384)) + " KN";
         } else if (i == 21) {                                // wind force on the Beaufort scale
-            return "FORCE " + bft(wx[5]);
+            return "FORCE " + bft(wd[5]);
         } else if (i == 22) {                                // context: the most important message right now
             return contextText();
         } else if (i == 23) {                                // 2nd time zone
@@ -998,7 +956,8 @@ class SolarFrontierView extends WatchUi.WatchFace {
             if (pray == null) {
                 return (faithDate == null) ? "PRAYER " + p[0] : p[0];
             }
-            return p[0] + " " + p[(p[3] > 60) ? 1 : 2];
+            var pt = p[(p[3] > 60) ? 1 : 2];
+            return ownScript() ? pt + " " + p[0] : p[0] + " " + pt;   // Arabic, Hebrew: the name on the right
         } else if (i == 25) {
             return (faithDate == null) ? "DATE --" : faithDate;
         } else if (i == 26) {                                // recovery time after training
@@ -1009,9 +968,11 @@ class SolarFrontierView extends WatchUi.WatchFace {
         } else if (i == 28) {                                // the last known position
             return (locLat == null || locLon == null) ? "POSITION --"
                 : locLat.abs().format("%.2f") + ((locLat < 0) ? "S " : "N ") + locLon.abs().format("%.2f") + ((locLon < 0) ? "W" : "E");
+        } else if (i >= 29) {                                // the day outlook: auto, today, tomorrow
+            return outlook(i - 29)[0];
         } else {                                             // the strongest gust of the coming hour
-            l = (wx[37] == null) ? "GUST " : "GUST ~";
-            v = labelled ? speedText(wx[37]) : speedNum(wx[37]);
+            l = (wd[37] == null) ? "GUST " : "GUST ~";
+            v = labelled ? speedText(wd[37]) : speedNum(wd[37]);
         }
         return labelled ? l + v + u : v;
     }
@@ -1022,7 +983,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
         var z = cfg[Cfg.ZONE];
         var o = (z == 0) ? 0 : ([ 0, 4, 8, 12, 16, 20, 24, 28, 32, 34, 36, 38, 40, 44, 48, 52, 56, 60, 62, 64, 66, 68,
                                   70, 71, 72, 74, 76, 80, 84, 86, 88, 90, 92, 96, 100, 104 ]b[z - 1] - 48) * 15;
-        var t = (Time.now().value() / 60 + o) % 1440;       // minutes into that zone's day
+        var t = (secs() / 60 + o) % 1440;       // minutes into that zone's day
         var h = t / 60;
         var l = "Z ";
         var p = "";
@@ -1051,7 +1012,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
     private function dailyGoal() {
         var gi = cfg[Cfg.INT_GOAL];
         if (gi > 0) {
-            return [ 15, 20, 30, 45, 60, 90 ][gi - 1];
+            return [ 15, 20, 30, 45, 60, 90 ]b[gi - 1];
         }
         var info = actInfo();
         var wg = info.activeMinutesWeekGoal;
@@ -1081,29 +1042,114 @@ class SolarFrontierView extends WatchUi.WatchFace {
     // 12/24-hour flag set at the start of the redraw, not a second copy of the device settings (a large object;
     // on the hourly-forecast path, e.g. in Romania, that copy at the deepest point of the redraw ran out of memory).
     private function clockAt(t) {
-        var g = Gregorian.info(new Time.Moment(t), Time.FORMAT_SHORT);
-        return clockText(g.hour, g.min);
+        var g = civil(new Time.Moment(t));
+        return clockText(g.hour * 60 + g.min);
     }
 
     // Thunderstorm forecast from the weather codes (95-99, within 6 h), never from storm energy alone:
     // TSTORM ~16:00, TSTORM NOW, NO TSTORM 6H; line 1 (73 px) uses the storm-icon glyph: [storm]16:00, [storm]NOW, NO STORM.
+    private function visText(t) {
+        return t + extraText(13) + (distMi ? " MI" : " KM");
+    }
+
     private function stormText(short) {
+        var wd = wx;
         var p = short ? "\u00ab" : "TSTORM ";
-        if (wx[36] == null) {
+        if (wd[36] == null) {
             return p + "--";
         }
-        if (wx[26] == null) {
+        if (wd[26] == null) {
             return short ? "NO STORM" : "NO TSTORM 6H";
         }
-        if (wx[26] <= Time.now().value() + 900) {
+        if (wd[26] <= secs() + 900) {
             return p + "NOW";
         }
-        return p + (short ? "" : "~") + clockAt(wx[26]);
+        return p + (short ? "" : "~") + clockAt(wd[26]);
     }
 
     // Minutes until the next change between dry and wet, or null (none within 12 h).
     private function minsLeft() {
-        return (wx[23] == null) ? null : (wx[23] - Time.now().value()) / 60;
+        return (wx[23] == null) ? null : (wx[23] - secs()) / 60;
+    }
+
+    // An amount of rain (mm) or new snow (cm), or either in inches.
+    private function fallText(v, snow) {
+        return tempF ? (v / (snow ? 2.54 : 25.4)).format("%.1f") + "IN" : num(v) + (snow ? "CM" : "MM");
+    }
+
+    // The day outlook: the one thing that sets a day apart. k 0: today, from 18:00 tomorrow; 1 today; 2 tomorrow.
+    // Returns the text, and for the circle an icon, a short value and the weekday. A weekday before the text means
+    // tomorrow, no weekday today; a time after it is the hour of today's peak, while that is still ahead. The first that applies, in order.
+    private function outlook(k) {
+        var wd = wx;
+        var g = civil(Time.now());
+        var o = (k == 2 || (k == 0 && g.hour >= 18 && wd[18] != null)) ? 9 : 0;
+        var hi = wd[(o == 0) ? 12 : 18];
+        var c = wd[(o == 0) ? 43 : 12];                  // the day before: its high and low
+        var lb = wd[(o == 0) ? 44 : 13];
+        c = (hi == null || c == null) ? 0 : hi - c;
+        var d = new [9];                                 // high, low, condition, snow, rain, gust, UV, sunshine, air
+        for (var i = 0; i < 9; i += 1) {
+            k = wd[OUTLOOK[o + i]];
+            d[i] = (k == null) ? 0 : k;
+        }
+        var icon = weatherIcon(d[2], false);
+        var v = degText(hi);                             // the text is s, v and e; the circle shows z, or v
+        var s = "";
+        var e = "";
+        var z = null;
+        var t = null;                                    // when today's peak is due
+        k = d[7];
+        if (d[2] == 6) {
+            v = "STORM";
+            s = "T";
+        } else if (d[3] >= 1) {
+            v = fallText(d[3], true);
+            s = "SNOW ";
+            icon = Ic.W_SNOW;
+        } else if (d[4] >= 1) {
+            v = fallText(d[4], false);
+            s = "RAIN ";
+            icon = Ic.W_RAIN;
+        } else if (d[5] >= 15.3) {                       // 55 km/h
+            v = speedNum(d[5]);
+            s = "GUST ";
+            icon = Ic.W_WIND;
+            t = wd[55];
+        } else if (hi != null && lb != null && d[1] <= 0 && lb > 0) {
+            v = degText(d[1]);                           // frost, after a day without
+            s = "FROST ";
+        } else if (c.abs() >= 3) {
+            v = num((tempF ? c * 1.8 : c).abs()) + "\u00b0";
+            e = (c > 0) ? " WARMER" : " COLDER";
+            z = ((c > 0) ? "\u00a3" : "\u00a4") + v;
+        } else if (d[6] >= 6) {
+            v = "UV " + num(d[6]);
+            icon = Ic.W_SUN;
+            t = wd[56];
+        } else if (d[8] >= 4) {
+            z = "AIR " + d[8];
+            v = "AIR " + ((d[8] == 4) ? "POOR" : ((d[8] == 5) ? "V.POOR" : "SEVERE"));
+            icon = Ic.W_FOG;
+        } else if (k >= 21600) {
+            v = num(k / 3600) + "H";
+            e = " SUN";
+            icon = Ic.W_SUN;
+        } else if (k < 3600 && wd[OUTLOOK[o + 7]] != null) {
+            v = "NO SUN";
+        } else {
+            s = "HIGH ";
+            t = wd[57];
+        }
+        s += v + e;
+        k = (g.day_of_week - 1 + o / 9) % 7 * 3;
+        e = DAYS.substring(k, k + 3);
+        if (o > 0) {
+            s = e + " " + s;
+        } else if (t != null && t > secs()) {
+            s += " " + clockAt(t);
+        }
+        return [ s, icon, (z == null) ? v : z, e ];
     }
 
     // The next change between dry and wet, approximate on purpose. With native 15-minute data (US, Central Europe)
@@ -1115,33 +1161,33 @@ class SolarFrontierView extends WatchUi.WatchFace {
     // once the forecast moment has passed; minutes rounded to 5 below 100 minutes, then whole hours.
     // Columns: "~25M", "~4H", "DRY", "DUE", and "NOW" while it falls.
     private function wetText(labelled, left) {
-        if (wx[33] == null) {
+        var wd = wx;
+        if (wd[33] == null) {
             return labelled ? "PRECIP --" : "--";
         }
         var t = null;
         if (left != null && left > 0) {
-            if (wx[36] != null && (wx[36] & 1) == 1) {   // native 15-minute data: a countdown
+            if (wd[36] != null && (wd[36] & 1) == 1) {   // native 15-minute data: a countdown
                 var r = (left + 2) / 5 * 5;
-                t = (labelled ? "IN " : "~") + ((left < 100) ? ((r < 5) ? 5 : r).format("%d") + "M" : ((left + 30) / 60).format("%d") + "H");
+                t = (labelled ? "IN " : "~") + ((left < 100) ? ((r < 5) ? 5 : r) : (left + 30) / 60) + ((left < 100) ? "M" : "H");
             } else {                                     // hourly data only: the hour it will have changed by
-                t = labelled ? "BY " + clockAt(wx[23]) : clockAt(wx[23]);   // "RAIN BY 16:00"; columns: "16:00"
+                t = labelled ? "BY " + clockAt(wd[23]) : clockAt(wd[23]);   // "RAIN BY 16:00"; columns: "16:00"
             }
         }
-        var wet = wx[33] == 1;
+        var wet = wd[33] == 1;
         if (!labelled) {
             return wet ? "NOW" : ((left == null) ? "DRY" : ((t == null) ? "DUE" : t));
         }
-        var snow = (wx[34] != null) ? wx[34] == 1 : (wx[1] != null && wx[1] <= 1);
+        var snow = (wd[34] != null) ? wd[34] == 1 : (wd[1] != null && wd[1] <= 1);
         var word = snow ? "SNOW" : "RAIN";
         if (left == null) {
             if (!wet) {
                 return "DRY 12H+";
             }
-            if (wx[35] == null || wx[35] < 0.5) {
+            if (wd[35] == null || wd[35] < 0.5) {
                 return word + " 12H+";
             }
-            return word + " +" + (tempF ? (wx[35] / ((wx[34] == 1) ? 2.54 : 25.4)).format("%.1f") + "IN"
-                                        : num(wx[35]) + ((wx[34] == 1) ? "CM" : "MM"));   // more to come in 12 h
+            return word + " +" + fallText(wd[35], wd[34] == 1);   // more to come in 12 h
         }
         return (wet ? "DRY" : word) + ((t == null) ? " DUE" : " " + t);
     }
@@ -1156,43 +1202,45 @@ class SolarFrontierView extends WatchUi.WatchFace {
     // air without fog. No thunderstorm from storm energy (CAPE) alone: that is not a storm forecast. Weather values
     // expire with the forecast (clearNow), so old data cannot produce a message.
     private function contextText() {
+        var wd = wx;
         var left = minsLeft();
-        var t1 = wx[1];                                  // temperature, feels-like, wet now, snow: read many times
-        var fl = wx[4];
-        var w = wx[33];
-        var sn = wx[34];
-        var ct = System.getClockTime();
-        var nowMin = ct.hour * 60 + ct.min;
+        var t1 = wd[1];                                  // temperature, feels-like, wet now, snow: read many times
+        var fl = wd[4];
+        var w = wd[33];
+        var sn = wd[34];
+        var nowMin = nowMinute();
         var light = (sunsetMin >= 0 && nowMin >= sunriseMin && nowMin < sunsetMin) ? sunsetMin - nowMin : 999;
-        var g = (wx[7] == null) ? 0 : wx[7];
-        var a = (wx[29] == null) ? 0 : wx[29];
-        var fog = wx[2] == 8;                      // a fog code (45/48; Garmin: fog), not visibility alone
-        var k = 6;                                       // 1 gust, 2 fog, 3 air, 4 freezing rain, 5 light, 6 dry/wet, 8 UV,
-                                                         // 12 snow line, 13 colder by day, 14 storm signs, 15 tomorrow
+        var g = (wd[7] == null) ? 0 : wd[7];
+        var a = (wd[29] == null) ? 0 : wd[29];
+        var fog = wd[2] == 8;                      // a fog code (45/48; Garmin: fog), not visibility alone
+        var k = 6;                                       // 1 gust, 2 fog, 3 air, 5 light, 6 dry/wet, 7 storm: messages with
+                                                         // more than one trigger; the others are returned at once
         var feels = (fl == null) ? 0 : fl;
-        var gh = (wx[37] == null) ? 0 : wx[37];        // the strongest gust of the coming hour (forecast)
-        var nowS = Time.now().value();
-        var storm = (wx[26] == null) ? 9999 : (wx[26] - nowS) / 60;   // minutes to a forecast storm
+        var gh = (wd[37] == null) ? 0 : wd[37];        // the strongest gust of the coming hour (forecast)
+        var nowS = secs();
+        var storm = (wd[26] == null) ? 9999 : (wd[26] - nowS) / 60;   // minutes to a forecast storm
         // the snow line, about 300 m below the freezing level (rule of thumb), up to 800 m above you while it
         // rains or will within 3 hours; in the user's units, like the altitude
-        var sl = (wx[27] == null || altitude == null || sn == 1) ? -1 : ft(wx[27] - 300) - altitude;
+        var sl = (wd[27] == null || altitude == null || sn == 1) ? -1 : ft(wd[27] - 300) - altitude;
+        // the day outlook may speak here, unless the face shows it already
+        var own = cfg[Cfg.R3] < Cfg.R3_DAY && bigCode < Cfg.R3_DAY && cfg[Cfg.CIRCLE] < Cfg.CM_DAY;
         ctxWarn = true;                                  // the messages up to "cold" ask for action now: boxed
         if (w == 1 && sn == 1 && g >= 15.6) {
-            k = 11;                                      // blowing snow: snow falling, gusts 15.6+ m/s (blizzard wind)
+            return "SNOW + GUSTS";   // blowing snow: snow falling, gusts 15.6+ m/s (blizzard wind)
         } else if (g >= 17.2 || gh >= 17.2) {
             k = 1;                                       // gusts of force 8+, now or within the hour
         } else if (storm <= 60) {
             k = 7;                                       // a thunderstorm within the hour: act now
-        } else if (fog && wx[9] != null && wx[9] < 400) {
+        } else if (fog && wd[9] != null && wd[9] < 400) {
             k = 2;                                       // dense fog: act now
         } else if (a >= 6) {
             k = 3;
-        } else if (wx[2] == 49 || (wx[36] != null && (wx[36] & 2) == 2)) {
-            k = 4;                                       // freezing drizzle or rain codes (56, 57, 66, 67), now or next hour
+        } else if (wd[2] == 49 || (wd[36] != null && (wd[36] & 2) == 2)) {
+            return (wd[2] == 49) ? "FREEZING RAIN" : "ICE RAIN ~1H";   // freezing drizzle or rain codes (56, 57, 66, 67), now or next hour
         } else if (t1 != null && (feels >= 40 || t1 >= 38)) {
-            k = 9;                                       // heat: feels-like 40°+ or air 38°+
+            return "HEAT " + degText((feels > t1) ? feels : t1);   // heat: feels-like 40°+ or air 38°+
         } else if (fl != null && feels <= -28) {
-            k = 10;                                      // cold: feels-like (wind chill) -28° or below
+            return "WINDCHILL " + degText(feels);   // cold: feels-like (wind chill) -28° or below
         } else {
             ctxWarn = false;                                 // from here on: plain text
             if (light <= 30) {
@@ -1202,67 +1250,53 @@ class SolarFrontierView extends WatchUi.WatchFace {
             } else if (w != null && left != null && left <= 120) {
                 k = 6;
             } else if (sl > 0 && sl <= ft(800) && (w == 1 || (w == 0 && left != null && left <= 180))) {
-                k = 12;                                      // rain here, snow not far above
+                return "SNOW >" + (((ft(wd[27] - 300) + 50) / 100).toNumber() * 100) + eUnit();   // rain here, snow not far above
             } else if (light <= 120) {
                 k = 5;
             } else if (storm <= 360) {
                 k = 7;                                       // a thunderstorm forecast within 6 h
-            } else if (wx[38] != null && wx[39] != null && t1 != null && t1 - wx[38] >= 5 && sunriseMin >= 0
-                       && nowMin >= sunriseMin && nowMin + (wx[39] - nowS) / 60 <= sunsetMin - 60) {
-                k = 13;                                      // 5°+ colder within 3 h, by day: a front. A normal afternoon
-                                                             // cools slower than that, and the last hour before sunset and
-                                                             // the night cool on their own, so they don't count
+            } else if (wd[38] != null && wd[39] != null && t1 != null && t1 - wd[38] >= 5 && sunriseMin >= 0
+                       && nowMin >= sunriseMin && nowMin + (wd[39] - nowS) / 60 <= sunsetMin - 60) {
+                return "TO " + degText(wd[38]) + " BY " + clockAt(wd[39]);
+                // 5°+ colder within 3 h, by day: a front. A normal afternoon cools slower than that, and the last hour
+                // before sunset and the night cool on their own, so they don't count
             } else if (pressureDrop > 300.0) {
-                k = 14;                                      // storm signs: more than 3 hPa lost in 3 hours (works offline)
+                return "BARO FALLING";   // storm signs: more than 3 hPa lost in 3 hours (works offline)
             } else if (g >= 13.9 || gh >= 13.9) {
                 k = 1;
             } else if (fog) {
                 k = 2;
-            } else if (wx[11] != null && wx[11] >= 8) {
-                k = 8;
+            } else if (wd[11] != null && wd[11] >= 8) {
+                return "UV " + num(wd[11]) + " HIGH";
             } else if (a >= 4) {
                 k = 3;
-            } else if (nowMin >= 1020 && wx[18] != null && wx[12] != null && (wx[18] - wx[12]).abs() >= 8) {
-                k = 15;                                      // from 17:00: tomorrow's high 8°+ away from today's
+            } else if (own && nowMin >= 1020 && wd[18] != null && wd[12] != null && (wd[18] - wd[12]).abs() >= 8) {
+                return outlook(2)[0];   // from 17:00: tomorrow's high 8°+ away from today's
             }
         }
         if (k == 1) {                                    // now, or "~" when only the coming hour has them
-            return (g >= gh) ? "GUST " + speedText(wx[7]) : "GUST ~" + speedText(wx[37]);   // "~": forecast
+            return (g >= gh) ? "GUST " + speedText(wd[7]) : "GUST ~" + speedText(wd[37]);   // "~": forecast
         } else if (k == 2) {
             if (t1 != null && t1 <= 0) {
                 return "FREEZING FOG";
             }
-            return (wx[9] == null) ? "FOG" : "FOG " + extraText(13) + (distMi ? " MI" : " KM");
+            return (wd[9] == null) ? "FOG" : visText("FOG ");
         } else if (k == 3) {
             return lateText(7, true);
-        } else if (k == 4) {
-            return (wx[2] == 49) ? "FREEZING RAIN" : "ICE RAIN ~1H";
         } else if (k == 5) {
             return "LIGHT " + hm(light);
         } else if (k == 7) {
             return stormText(false);
-        } else if (k == 9) {
-            return "HEAT " + degText((feels > t1) ? feels : t1);
-        } else if (k == 10) {
-            return "WINDCHILL " + degText(feels);
-        } else if (k == 11) {
-            return "SNOW + GUSTS";
-        } else if (k == 8) {
-            return "UV " + num(wx[11]) + " HIGH";
-        } else if (k == 12) {
-            return "SNOW >" + (((ft(wx[27] - 300) + 50) / 100).toNumber() * 100) + eUnit();   // "SNOW >1800 M"
-        } else if (k == 13) {
-            return "TO " + degText(wx[38]) + " BY " + clockAt(wx[39]);
-        } else if (k == 14) {
-            return "BARO FALLING";
-        } else if (k == 15) {
-            return "TMRW HIGH " + degText(wx[18]);
         }
         if (w != null) {
+            // a calm day (dry for 12 hours): the outlook
+            if (w == 0 && left == null && wd[12] != null && own) {
+                return outlook(0)[0];
+            }
             return wetText(true, left);
         }
         var ns = nextSun(nowMin);
-        return (ns == null) ? "--" : ((ns[0] == sunsetText) ? "SETS " : "RISES ") + ns[0];   // which sun event
+        return (ns == null) ? "--" : ((light < 999) ? "SETS " : "RISES ") + ns[0];   // which sun event (light: it is day)
     }
 
     // A speed in m/s as a number in km/h or mph ("--" if missing).
@@ -1276,7 +1310,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
 
     // A height in metres in the user's elevation units, and the unit text.
     private function ft(m) {
-        return elevFt ? m * 3.28084 : m;
+        return (elevFt && m != null) ? m * 3.28084 : m;
     }
 
     private function eUnit() {
@@ -1285,7 +1319,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
 
     // A duration in minutes: "26M", "1H20" (not 1:20, which reads as a clock time).
     private function hm(m) {
-        return (m < 60) ? m.format("%d") + "M" : (m / 60).format("%d") + "H" + (m % 60).format("%02d");
+        return (m < 60) ? "" + m + "M" : "" + m / 60 + "H" + (m % 60).format("%02d");
     }
 
     // The share of the moon that is lit, 0..100.
@@ -1303,13 +1337,11 @@ class SolarFrontierView extends WatchUi.WatchFace {
         if (sunriseMin < 0 || sunsetMin < 0) {
             return null;
         }
-        if (nowMin < sunriseMin) {
-            return [ sunriseText, sunriseMin - nowMin ];
+        var t = sunriseMin;
+        if (nowMin >= t) {
+            t = (nowMin < sunsetMin) ? sunsetMin : t + 1440;   // (clockText takes minutes past midnight too)
         }
-        if (nowMin < sunsetMin) {
-            return [ sunsetText, sunsetMin - nowMin ];
-        }
-        return [ sunriseText, sunriseMin + 1440 - nowMin ];
+        return [ clockText(t), t - nowMin ];
     }
 
     // Today's activity data. Asked for where a value is needed and let go at once: a record is 0.5 kB, and holding
@@ -1328,11 +1360,12 @@ class SolarFrontierView extends WatchUi.WatchFace {
 
     // Dew point from temperature and humidity (Magnus formula), C.
     private function dewPoint() {
-        if (wx[1] == null || wx[3] == null || wx[3] <= 0) {
+        var wd = wx;
+        if (wd[1] == null || wd[3] == null || wd[3] <= 0) {
             return null;
         }
-        var t = wx[1].toFloat();
-        var g = Math.ln(wx[3] / 100.0) + 17.62 * t / (243.12 + t);
+        var t = wd[1].toFloat();
+        var g = Math.ln(wd[3] / 100.0) + 17.62 * t / (243.12 + t);
         return 243.12 * g / (17.62 - g);
     }
 
@@ -1341,7 +1374,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
         if (locLat == null || locLon == null) {
             return -1;
         }
-        var d = Gregorian.info(Time.now(), Time.FORMAT_SHORT);
+        var d = civil(Time.now());
         var m = sunEvent(dayOfYear(d.year, d.month, d.day) + dayShift, locLat, locLon,
                          System.getClockTime().timeZoneOffset / 3600.0, rising, zen);
         return (m == null) ? -1 : m;
@@ -1354,10 +1387,9 @@ class SolarFrontierView extends WatchUi.WatchFace {
         if (a < 0 || b < 0) {
             return morningLabel + " --";
         }
-        var ct = System.getClockTime();
-        var nowMin = ct.hour * 60 + ct.min;
+        var nowMin = nowMinute();
         var m = (nowMin < a || nowMin >= b) ? a : b;
-        return ((m == a) ? morningLabel : eveningLabel) + " " + clockText(m / 60, m % 60);
+        return ((m == a) ? morningLabel : eveningLabel) + " " + clockText(m);
     }
 
     // Days from 1970-01-01 to a civil date (no time zone involved).
@@ -1375,10 +1407,11 @@ class SolarFrontierView extends WatchUi.WatchFace {
     // Countdown to the date and time set in Time: "D-12 T-21:44" (line 3) or "D-12" (columns);
     // on the last day "T-05:42"; after the moment the signs flip to "+".
     private function countdownText(full) {
-        var g = Gregorian.info(Time.now(), Time.FORMAT_SHORT);
-        var diff = cfg[Cfg.CD_TIME] * 900 - g.hour * 3600 - g.min * 60;
-        if (cfg[Cfg.CD_YEAR] != 20) {                    // 20: every day (only the time counts; after it, T+)
-            diff += (dayNumber(2026 + cfg[Cfg.CD_YEAR], cfg[Cfg.CD_MONTH] + 1, cfg[Cfg.CD_DAY] + 1)
+        var cf = cfg;
+        var g = civil(Time.now());
+        var diff = cf[Cfg.CD_TIME] * 900 - g.hour * 3600 - g.min * 60;
+        if (cf[Cfg.CD_YEAR] != 20) {                    // 20: every day (only the time counts; after it, T+)
+            diff += (dayNumber(2026 + cf[Cfg.CD_YEAR], cf[Cfg.CD_MONTH] + 1, cf[Cfg.CD_DAY] + 1)
                      - dayNumber(g.year, g.month, g.day)) * 86400;
         }
         var sign = (diff >= 0) ? "-" : "+";
@@ -1387,13 +1420,14 @@ class SolarFrontierView extends WatchUi.WatchFace {
         if (diff < 86400) {
             return t;
         }
-        var d = "D" + sign + (diff / 86400).format("%d");
+        var d = "D" + sign + diff / 86400;
         return full ? d + " " + t : d;
     }
 
 
     // Line 3 texts for the options from Rain chance on (index 8 and up).
     private function line3Text(k, now) {
+        var wd = wx;
         if (k > Cfg.R3_OFF) {
             return lateText(k - Cfg.R3_OFF - 1, true);
         }
@@ -1401,24 +1435,23 @@ class SolarFrontierView extends WatchUi.WatchFace {
             return (polar > 0) ? "POLAR DAY" : "POLAR NIGHT";
         }
         if (k == 0) {                                        // next sunrise/set, dot, time left
-            var ct = System.getClockTime();
-            var ns = nextSun(ct.hour * 60 + ct.min);
+            var ns = nextSun(nowMinute());
             return (ns == null) ? "\u00a1--:--" : "\u00a1" + ns[0] + "\u00a8" + hm(ns[1]);
         } else if (k == 1) {
-            return sunriseText + "\u00a2" + sunsetText;
+            return (sunriseMin < 0) ? "--:--\u00a2--:--" : clockText(sunriseMin) + "\u00a2" + clockText(sunsetMin);
         } else if (k == 2) {                               // thunderstorm forecast (replaced the 2nd time zone)
             return stormText(false);
         } else if (k == 3) {
             return trendGlyph() + ((pressure == null) ? "--" : num(pressure / 100.0) + " HPA");
         } else if (k == 4) {
-            return "\u00a3" + num(userTemp(wx[12])) + "\u00a4" + num(userTemp(wx[13]));
+            return "\u00a3" + tempNum(wd[12]) + "\u00a4" + tempNum(wd[13]);
         } else if (k == 5) {
             return "\u00a9" + ((altitude == null) ? "--" : num(altitude) + eUnit());
         } else if (k == 6) {
             return "\u00aa" + compact(actInfo().steps);
         }
         if (k == 8) {
-            return ((wxTs != null) ? "RAIN 3H " : "RAIN ") + pctText(wx[14]);   // Open-Meteo: next 3 hours
+            return ((wxTs != null) ? "RAIN 3H " : "RAIN ") + pctText(wd[14]);   // Open-Meteo: next 3 hours
         } else if (k <= 11) {
             return [ "HUMID ", "FEELS ", "DEW " ][k - 9] + extraText(k - 7);   // the columns' texts 2, 3, 4
         } else if (k == 12) {
@@ -1430,8 +1463,8 @@ class SolarFrontierView extends WatchUi.WatchFace {
             var y0 = sunAt(90.833, true, -1);
             var y1 = sunAt(90.833, false, -1);
             if (y0 >= 0 && y1 >= 0) {
-                var dl = len - (y1 - y0);
-                t += " " + ((dl >= 0) ? "+" : "") + dl.format("%d") + "M";
+                var dl = (len - y1 + y0 + 720) % 1440 - 720;   // (yesterday's sunset may be after midnight)
+                t += " " + ((dl >= 0) ? "+" : "") + dl + "M";
             }
             return t;
         } else if (k == 13) {
@@ -1439,13 +1472,13 @@ class SolarFrontierView extends WatchUi.WatchFace {
                 return "NOON --";
             }
             var nm = (sunriseMin + sunsetMin) / 2;
-            return "NOON " + clockText(nm / 60, nm % 60);
+            return "NOON " + clockText(nm);
         } else if (k == 14) {
             return pairText(84.0, "GOLD TIL", "GOLD");
         } else if (k == 15) {
             return pairText(96.0, "FIRST", "LAST");
         } else if (k == 16) {                               // visibility (replaced BMNT/EENT)
-            return (wx[9] == null) ? "VIS --" : "VIS " + extraText(13) + (distMi ? " MI" : " KM");
+            return (wd[9] == null) ? "VIS --" : visText("VIS ");
         } else if (k == 17) {
             return "MOON " + extraText(17);
         } else if (k == 18) {
@@ -1453,73 +1486,72 @@ class SolarFrontierView extends WatchUi.WatchFace {
             if (dd < 0) {
                 dd += SYNODIC;
             }
-            return (dd < 1.0) ? "FULL MOON" : "FULL " + dd.toNumber().format("%d") + "D";
+            return (dd < 1.0) ? "FULL MOON" : "FULL " + dd.toNumber() + "D";
         } else if (k == 19) {                               // rain in the last hour (replaced the position)
-            if (wx[10] == null) {
+            if (wd[10] == null) {
                 return "RAIN 1H --";
             }
-            return "RAIN 1H " + ((!tempF && wx[10] >= 10) ? num(wx[10]) : extraText(14)) + (tempF ? " IN" : " MM");
+            return "RAIN 1H " + ((!tempF && wd[10] >= 10) ? num(wd[10]) : extraText(14)) + (tempF ? " IN" : " MM");
         } else if (k == 20) {
             return countdownText(true);
         } else if (k == 21) {
             return "BREATH " + num(actInfo().respirationRate);
         } else if (k == 22) {
-            return "GUST " + speedText(wx[7]);
+            return "GUST " + speedText(wd[7]);
         }
-        return "CLOUD " + pctText(wx[8]);
+        return "CLOUD " + pctText(wd[8]);
     }
 
     // Column texts for the options from Wind on (k = kind - 14).
     private function extraText(k) {
+        var wd = wx;
         if (k == 34) {                                   // wind force (Beaufort), column
-            return bft(wx[5]);
+            return bft(wd[5]);
         }
         if (k == 35) {
             return lateText(26, false);                  // recovery time
         }
         if (k == 33) {                                   // metres descended today (column), in elevation units
-            var md = actInfo().metersDescended;
-            return (md == null) ? "--" : num(ft(md));
+            return num(ft(actInfo().metersDescended));
         }
         if (k >= 18) {
             return lateText(k - 17, false);
         }
         if (k == 16) {
-            return num(wx[11]);
+            return num(wd[11]);
         } else if (k == 17) {
             return pctText(pctMetric(3));
         }
         if (k == 0) {
-            return speedNum(wx[5]);
+            return speedNum(wd[5]);
         } else if (k == 1) {
-            return pctText(wx[14]);
+            return pctText(wd[14]);
         } else if (k == 2) {
-            return pctText(wx[3]);
+            return pctText(wd[3]);
         } else if (k == 3) {
-            return degText(wx[4]);
+            return degText(wd[4]);
         } else if (k == 4) {
             return degText(dewPoint());
         } else if (k == 5) {
-            return num(userTemp(wx[12])) + "/" + num(userTemp(wx[13]));
+            return tempNum(wd[12]) + "/" + tempNum(wd[13]);
         } else if (k == 6) {
             return num(restHr);
         } else if (k == 7) {
             return num(actInfo().respirationRate);
         } else if (k == 8) {
-            var mc = actInfo().metersClimbed;
-            return (mc == null) ? "--" : num(ft(mc));
+            return num(ft(actInfo().metersClimbed));
         } else if (k == 9) {
             return num(actInfo().floorsDescended);
         } else if (k == 10) {
             return countdownText(false);
         } else if (k == 11) {
-            return speedNum(wx[7]);
+            return speedNum(wd[7]);
         } else if (k == 12) {
-            return pctText(wx[8]);
+            return pctText(wd[8]);
         } else if (k == 13) {
-            return (wx[9] == null) ? "--" : (wx[9] / (distMi ? 1609.34 : 1000.0)).format("%.1f");
+            return (wd[9] == null) ? "--" : (wd[9] / (distMi ? 1609.34 : 1000.0)).format("%.1f");
         }
-        return (wx[10] == null) ? "--" : (tempF ? (wx[10] / 25.4).format("%.2f") : wx[10].format("%.1f"));
+        return (wd[10] == null) ? "--" : (tempF ? (wd[10] / 25.4).format("%.2f") : wd[10].format("%.1f"));
     }
 
     // Small direction arrow (wind blowing toward the arrow), 9 px.
@@ -1541,15 +1573,16 @@ class SolarFrontierView extends WatchUi.WatchFace {
 
     // Chart layout: three columns, dotted dividers and the chart.
     private function drawChartLower(dc as Dc) as Void {
+        var cf = cfg;
         // only the columns in use, spread evenly: 3 at 40/88/136, 2 at 52/124 (one divider), 1 centred
         var n = 0;
         for (var c = 0; c < 3; c += 1) {
-            n += (cfg[Cfg.COL1 + c] == Cfg.CO_OFF) ? 0 : 1;
+            n += (cf[Cfg.COL1 + c] == Cfg.CO_OFF) ? 0 : 1;
         }
         var x = (n == 3) ? 40 : ((n == 2) ? 52 : 88);
         for (var c = 0; c < 3; c += 1) {
-            if (cfg[Cfg.COL1 + c] != Cfg.CO_OFF) {
-                drawColumn(dc, cfg[Cfg.COL1 + c], x);
+            if (cf[Cfg.COL1 + c] != Cfg.CO_OFF) {
+                drawColumn(dc, cf[Cfg.COL1 + c], x);
                 x += (n == 3) ? 48 : 72;
             }
         }
@@ -1561,9 +1594,9 @@ class SolarFrontierView extends WatchUi.WatchFace {
                 dc.drawPoint(88, y);
             }
         }
-        if (cfg[Cfg.CHART] == 25) {
+        if (cf[Cfg.CHART] == 25) {
             // Big text instead of the chart: a line-3 metric in the 18 px font (the small font if too wide)
-            var bc = cfg[Cfg.BIG];
+            var bc = cf[Cfg.BIG];
             if (bc != Cfg.R3_OFF && fBig != null) {
                 var bt = (bc == 7) ? "WIND " + speedText(wx[5]) : line3Text(bc, Time.now());
                 var bf = (dc.getTextWidthInPixels(bt, fBig) <= 120) ? fBig : fSmall;   // panel: x 26..150 at row 161
@@ -1578,25 +1611,18 @@ class SolarFrontierView extends WatchUi.WatchFace {
                 }
             }
         }
-        if (awake && (cfg[Cfg.WRIST] & 4) == 0 && chartBars != null) {
+        if (awake && (cf[Cfg.WRIST] & 4) == 0 && chartBars != null) {
             // wrist raise: lowest value at the left edge, highest at the right edge, in the space beside the
-            // chart (rows 146-153); they only overlap the outermost bars, on cleared patches
-            var loT = glyphs(3, chartText(chartLo));
-            var hiT = glyphs(3, chartText(chartHi));
-            var lw = dc.getTextWidthInPixels(loT, fSmall);
-            var hw = dc.getTextWidthInPixels(hiT, fSmall);
-            dc.setColor(bg, bg);
-            dc.fillRectangle(16, 145, lw + 9, 10);
-            dc.fillRectangle(150 - hw, 145, hw + 9, 10);
-            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-            dc.fillRectangle(17, 148, 5, 1);                 // down triangle, then the lowest value
-            dc.fillRectangle(18, 149, 3, 1);
-            dc.fillRectangle(19, 150, 1, 1);
-            dc.drawText(23, 146, fSmall, loT, Graphics.TEXT_JUSTIFY_LEFT);
-            dc.drawText(151, 146, fSmall, hiT, Graphics.TEXT_JUSTIFY_RIGHT);
-            dc.fillRectangle(155, 148, 1, 1);                // the highest value, then an up triangle
-            dc.fillRectangle(154, 149, 3, 1);
-            dc.fillRectangle(153, 150, 5, 1);
+            // chart (rows 149-156); they only overlap the outermost bars, on cleared patches
+            var loT = glyphs(3, "v" + chartText(chartLo));   // v and n: small triangles
+            var hiT = glyphs(3, chartText(chartHi) + "n");
+            var w = wide(dc, hiT) + 2;
+            ink(dc, bg);
+            dc.fillRectangle(18, 147, wide(dc, loT) + 3, 11);
+            dc.fillRectangle(157 - w, 147, w, 11);
+            ink(dc, fg);
+            txt(dc, 19, 148, loT);
+            txt(dc, 158 - w, 148, hiT);
         }
     }
 
@@ -1621,26 +1647,30 @@ class SolarFrontierView extends WatchUi.WatchFace {
     // covers the screen's outermost columns on the right (user report), which cut the gauge off.
     // Left gauge mirrors the right one: 2 px in from the bezel on both sides (left moved in 1.9.24).
     private function drawSideGauges(dc as Dc) as Void {
+        var cf = cfg;
         for (var side = 0; side < 2; side += 1) {
-            var kind = cfg[(side == 0) ? Cfg.GAUGE_L : Cfg.GAUGE_R];
+            var kind = cf[(side == 0) ? Cfg.GAUGE_L : Cfg.GAUGE_R];
             if (kind == Cfg.GA_OFF) {
                 continue;
             }
             var left = side == 0;
+            drawIconBox(dc, Ic.GAUGE[kind], left ? 2 : 163, 73, 11, 9);
+            if (kind >= Cfg.GA_RANGE) {
+                drawRange(dc, side, kind - Cfg.GA_RANGE);
+                continue;
+            }
             var value = gaugeValue(kind);
             if (value != null && detailsGauges()) {
                 // wrist raise, both layouts: the exact value just below the time (UV and air quality as is)
-                dc.drawText(left ? 14 : 161, 116, fSmall,
-                            glyphs(3, num((kind == Cfg.GA_OFF + 5) ? wx[11] : ((kind == Cfg.GA_OFF + 7) ? wx[29] : value))),
-                            left ? Graphics.TEXT_JUSTIFY_LEFT : Graphics.TEXT_JUSTIFY_RIGHT);
+                gaugeText(dc, left, num((kind == Cfg.GA_OFF + 5) ? wx[11] : ((kind == Cfg.GA_OFF + 7) ? wx[29] : value)));
             }
-            var blocks = cfg[Cfg.GAUGE_STYLE] == 1;
+            var blocks = cf[Cfg.GAUGES] == 0;
             if (blocks) {
                 var bx = left ? 3 : 167;
-                var lit = (value == null) ? 0 : (value * 12 / 100.0 + 0.5).toNumber();
+                var n = lit(value, 12);
                 for (var i = 0; i < 12; i += 1) {
                     var y0 = 130 - 4 * i;
-                    if (i < lit) {
+                    if (i < n) {
                         dc.fillRectangle(bx, y0, 6, 3);
                     } else {
                         dc.fillRectangle(left ? 6 : 170, y0, 1, 3);
@@ -1648,11 +1678,9 @@ class SolarFrontierView extends WatchUi.WatchFace {
                 }
             } else {
                 dc.fillRectangle(left ? 4 : 171, 85, 1, 48);
-                if (value != null) {
-                    var h = (48 * ((value > 100) ? 100 : value) / 100.0 + 0.5).toNumber();
-                    if (h > 0) {
-                        dc.fillRectangle(left ? 3 : 169, 133 - h, 4, h);
-                    }
+                var h = lit(value, 48);
+                if (h > 0) {
+                    dc.fillRectangle(left ? 3 : 169, 133 - h, 4, h);
                 }
             }
             var tx = left ? (blocks ? 10 : 8) : (blocks ? 162 : 164);
@@ -1663,12 +1691,116 @@ class SolarFrontierView extends WatchUi.WatchFace {
                 dc.fillRectangle(left ? tx : tx + 3 - len, ty, len, 1);
             }
             if (value != null && value > 100) {              // over goal: a small arrow on top
-                var ax = left ? 4 : 168;
-                dc.fillRectangle(ax + 1, 82, 2, 1);
-                dc.fillRectangle(ax, 83, 4, 1);
+                drawIcon(dc, Ic.K_OVER, left ? 4 : 168, 81);    // (glyphs land 1 px lower)
             }
-            drawIconBox(dc, Ic.GAUGE[kind], left ? 2 : 163, 73, 11, 9);
         }
+    }
+
+    // The exact value below the time; longer ones (an altitude from 1000 up) would run into the column's icon.
+    private function gaugeText(dc as Dc, left, t) as Void {
+        if (t.length() < 4) {
+            dc.drawText(left ? 14 : 161, 116, fSmall, glyphs(3, t),
+                        left ? Graphics.TEXT_JUSTIFY_LEFT : Graphics.TEXT_JUSTIFY_RIGHT);
+        }
+    }
+
+    // Range gauge: a block from the low to the high, a wide mark at the value now, on a dotted line (48 px, y 85..133).
+    // 0 temperature, 1 feels-like, 2 wind now in 0 to the day's strongest gust, 3 UV in 0 to the day's highest, 4 your
+    // altitude and the freezing level (mark above the block: it freezes where you are), 5.. what the watch saw today:
+    // altitude, pressure, heart rate, Body Battery, stress, solar intensity, breaths a minute.
+    private function drawRange(dc as Dc, side, k) as Void {
+        var wd = wx;
+        var x = (side == 0) ? 4 : 168;
+        for (var y = 85; y < 134; y += 3) {
+            dc.drawPoint(x + 2, y);
+        }
+        var v = null;
+        var lo = 0;
+        var hi = null;
+        var s = 0;                                       // px per unit; 0: the range itself fills 32 of the 48 px
+        var o = 0;                                       // the value at the bottom
+        if (k < 2) {
+            v = wd[(k == 0) ? 1 : 4];
+            lo = wd[(k == 0) ? 13 : 41];
+            hi = wd[(k == 0) ? 12 : 40];
+        } else if (k == 2) {
+            v = wd[5];
+            hi = wd[42];
+            s = 1.6;                                     // up to 30 m/s
+        } else if (k == 3) {
+            v = wd[11];
+            hi = wd[24];
+            s = 4;                                       // up to 12
+        } else if (k == 4) {
+            v = altitude;
+            hi = ft(wd[27]);
+            s = 0.01 / ft(1.0);                          // up to 4800 m
+        } else {
+            if (k < 7) {                                 // these two fit the day's range to the gauge
+                v = (k == 5) ? altitude : ((pressure == null) ? null : pressure / 100.0);
+            } else if (k == 7) {
+                v = hrNow;
+                s = 0.3;                                 // 40..200
+                o = 40;
+            } else if (k == 11) {
+                v = actInfo().respirationRate;
+                s = 1.6;                                 // 4..34 breaths a minute
+                o = 4;
+            } else {
+                v = (k == 8) ? bodyBattery : ((k == 9) ? stress : solarNow);
+                s = 0.48;                                // 0..100
+            }
+            if (v != null) {
+                track(side * 3, k, v);
+                lo = rng[side * 3 + 1];
+                hi = rng[side * 3 + 2];
+            }
+        }
+        if (v == null || lo == null || hi == null) {
+            return;                                      // no value: the dotted line alone
+        }
+        lo = (v < lo) ? v : lo;                          // now can be outside the forecast's range
+        hi = (v > hi) ? v : hi;
+        if (s == 0) {
+            var d = hi - lo;
+            var least = (k == 5) ? 20 : 4;               // a flat day does not fill the gauge
+            s = 32.0 / ((d < least) ? least : d);
+            o = lo - 8 / s;
+        }
+        var y1 = rangeY((lo - o) * s);
+        var y2 = rangeY((hi - o) * s);
+        dc.fillRectangle(x, y2, 5, y1 - y2 + 1);
+        y1 = rangeY((v - o) * s);
+        ink(dc, bg);
+        dc.fillRectangle(x - 2, y1 - 2, 9, 5);
+        ink(dc, fg);
+        dc.fillRectangle(x - 3, y1 - 1, 11, 3);
+        if (detailsGauges()) {
+            gaugeText(dc, side == 0, (k < 2) ? tempNum(v) : ((k == 2) ? speedNum(v) : num(v)));
+        }
+    }
+
+    private function rangeY(p) {
+        return 133 - ((p < 0) ? 0 : ((p > 48) ? 48 : (p + 0.5).toNumber()));
+    }
+
+    // Today's lowest and highest value of a range gauge, from midnight (or since the face runs); kept over a restart.
+    private function track(at, k, v) as Void {
+        var rg = rng;
+        k += (secs() + System.getClockTime().timeZoneOffset) / 86400 * 16;
+        if (rg[at] != k) {                              // a new day, or another metric on this side
+            rg[at] = k;
+            rg[at + 1] = v;
+            rg[at + 2] = v;
+        } else if (v < rg[at + 1]) {
+            rg[at + 1] = v;
+        } else if (v > rg[at + 2]) {
+            rg[at + 2] = v;
+        }
+    }
+
+    private function gaugeWants(kind) {
+        return cfg[Cfg.GAUGE_L] == kind || cfg[Cfg.GAUGE_R] == kind;
     }
 
     // 0..100 for an edge gauge, or null when there is no data.
@@ -1713,14 +1845,11 @@ class SolarFrontierView extends WatchUi.WatchFace {
         if (kind == Cfg.FI_STEPS) {
             return compact(info.steps);
         }
-        if (kind == Cfg.FI_INT_DAY || kind == Cfg.FI_INT_WEEK) {
-            var am = null;
-            if (kind == Cfg.FI_INT_DAY) {
-                am = info.activeMinutesDay;
-            }
-            if (kind == Cfg.FI_INT_WEEK) {
-                am = info.activeMinutesWeek;
-            }
+        if (kind == Cfg.FI_INT_DAY) {
+            return num(minutesToday());
+        }
+        if (kind == Cfg.FI_INT_WEEK) {
+            var am = info.activeMinutesWeek;
             return (am == null) ? "--" : num(am.total);
         }
         if (kind == Cfg.FI_CALORIES) {
@@ -1759,34 +1888,30 @@ class SolarFrontierView extends WatchUi.WatchFace {
 
     // One column: icon on top, value in the 15 px data font below, centred.
     private function drawColumn(dc as Dc, kind, cx) as Void {
-        if (kind == Cfg.CO_OFF) {
-            return;
-        }
-        var icon;
-        var text;
-        if (kind >= 14) {
-            text = extraText(kind - 14);
-            icon = Ic.COL[kind - 14];
-            if (kind == 14) {                                // wind: the icon is the direction arrow
-                drawArrowSmall(dc, cx, 122, wx[6]);
-                icon = 255;
-            }
-        } else if (kind == Cfg.CO_HR) {
-            icon = Ic.I_HEART;
-            text = num(hrNow);
-        } else if (kind == Cfg.CO_SPO2) {
-            icon = Ic.F_DROP;
-            text = (spo2 == null) ? "--" : num(spo2) + "%";
+        var q = column(kind);
+        if (kind == 14) {                                // wind: the icon is the direction arrow
+            drawArrowSmall(dc, cx, 122, wx[6]);
         } else {
-            icon = Ic.FIELD[kind];
-            text = fieldText(kind);
+            drawIconBox(dc, q[0], cx - 5, 117, 11, 11);
         }
-        if (icon != 255) {
-            drawIconBox(dc, icon, cx - 5, 117, 11, 11);
-        }
+        var text = q[1];
         var t = glyphs(2, text);                      // the small text when it is too wide in the column size
-        var small = dc.getTextWidthInPixels(t, fSmall) > 46;
+        var small = wide(dc, t) > 46;
         dc.drawText(cx, small ? 131 : 129, fSmall, small ? text : t, Graphics.TEXT_JUSTIFY_CENTER);
+    }
+
+    // A column's icon and text; line 2 and the rows use the same.
+    private function column(kind) {
+        if (kind > 13) {                                 // (14, wind: its icon is the arrow drawn by drawColumn)
+            return [ Ic.COL[kind - 14], extraText(kind - 14) ];
+        }
+        if (kind == Cfg.CO_HR) {
+            return [ Ic.I_HEART, num(hrNow) ];
+        }
+        if (kind == Cfg.CO_SPO2) {
+            return [ Ic.F_DROP, pctText(spo2) ];
+        }
+        return [ Ic.FIELD[kind], fieldText(kind) ];
     }
 
     private function colWants(kind) {
@@ -1795,7 +1920,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
 
     // Average per slot over the span; null if there is no data at all.
     // Solar chart: from its own recorder (one reading a minute), sorted into the slots.
-    private function computeChart(kind, span, nowSec) {
+    private function computeChart(span, nowSec) {
         var n = GRAPH_BARS;
         var sums = new [n];
         var counts = new [n]b;
@@ -1866,7 +1991,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
             return;
         }
         var span = chartSpan();
-        var now = Time.now().value();
+        var now = secs();
         cSum = new [GRAPH_BARS];
         cCnt = new [GRAPH_BARS]b;
         for (var i = 0; i < GRAPH_BARS; i += 1) {
@@ -1925,7 +2050,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
     // round (30 min, 1, 3 or 4 h): some firmware stops the app on an odd number of seconds (Instinct 2,
     // stress history).
     private function addHistory(kind, span, seconds) {
-        var iter = history(kind, seconds, true);
+        var iter = history(kind, seconds);
         if (iter == null) {
             return false;
         }
@@ -2011,7 +2136,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
         if (fSmall != null && (cSum == null || cKey != cfg[Cfg.CHART] || cStale)) {
             rebuildChart();                              // never recreate chart buffers while settings are open
         }
-        if (fSmall != null && Time.now().value() - sunRead >= 900) {
+        if (fSmall != null && (faithKey < 0 || secs() - sunRead >= 900)) {
             updateSun();                                 // position and sun times, outside a redraw
         }
         if (fSmall != null) {
@@ -2034,6 +2159,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
     // While the face is hidden (for example its settings menu is open), drop everything that
     // can be reloaded, so the menu has room. onShow loads it again.
     function onHide() as Void {
+        Application.Storage.setValue("rng", rng);        // today's ranges, for after a restart
         if (solarBuf != null) {
             saveSolar();
         }
@@ -2060,13 +2186,13 @@ class SolarFrontierView extends WatchUi.WatchFace {
         behindMenu = false;
         reloadLight();
         wxTs = null;                                    // settings may have changed: apply the saved weather again
-        loadWeather(stored("wx"), Time.now().value());
+        loadWeather(stored("wx"), secs());
         if (sunRead < 0) {
             readDevice();                                // the first values, while there is plenty of room
             updateSun();                                 // first start: the sun times, then the chart's history (its
             rebuildChart();                              // buffers stay: the prayer tables are read before them)
         } else {
-            sunRead = Time.now().value() - 900;          // after the menu (or the widgets): sun times at the next quiet
+            sunRead = secs() - 900;          // after the menu (or the widgets): sun times at the next quiet
             chartWait = 3;                               // moment (back to sleep); the chart two redraws after this one
             outRead = -1000;                             // (onHide cleared it; onEnterSleep stays the fallback). The
             return;                                      // sensors at the next redraw: the menu is still in memory here
@@ -2095,7 +2221,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
         var style = cfg[Cfg.MINUTES];
         if (style == 0 && cfg[Cfg.THEME] == 1) {
             style = 1;
-        } else if (style == 3) {
+        } else if (style >= 3) {                         // 3 dithered always, 4.. the same, filling up with a value
             style = 0;
         }
         ditherMinutes = style == 0;
@@ -2112,7 +2238,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
         bg = light ? Graphics.COLOR_WHITE : Graphics.COLOR_BLACK;
     }
 
-    private function history(kind, seconds, newestFirst) {
+    private function history(kind, seconds) {
         // Safety net: the watch prepares the history in memory. With little room left (heavy setups,
         // inside a redraw) skip it this minute; the callers keep their previous values.
         if (System.getSystemStats().freeMemory < 2500) {
@@ -2120,7 +2246,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
         }
         var opts = {
             :period => new Time.Duration(seconds),
-            :order => newestFirst ? SensorHistory.ORDER_NEWEST_FIRST : SensorHistory.ORDER_OLDEST_FIRST
+            :order => SensorHistory.ORDER_NEWEST_FIRST
         };
         if (kind == Cfg.CH_HR) {
             return SensorHistory.getHeartRateHistory(opts);
@@ -2166,7 +2292,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
     // watch temperature get the room the minute's redraw may lack (with heavy setups it skips them every
     // minute). A skipped or empty read keeps the last value.
     private function readOutside() as Void {
-        var t = Time.now().value();
+        var t = secs();
         if (pressShown || lineShows(47)) {
             readPressTrend(t);                           // the 3-hour trend, outside the redraw (Context: storm signs)
         }
@@ -2179,27 +2305,23 @@ class SolarFrontierView extends WatchUi.WatchFace {
     // The history reads that can wait: stress, Body Battery, SpO2 and the watch temperature (each only changes
     // every few minutes). Outside redraws, or from refreshMinute at most every 15 minutes.
     private function readSlow() as Void {
-        var v = newest(Cfg.CH_STRESS);
-        stress = (v != null) ? v : stress;
-        v = newest(Cfg.CH_BB);
-        bodyBattery = (v != null) ? v : bodyBattery;
+        stress = newest(Cfg.CH_STRESS, stress);          // (skipped or empty: the last value stays)
+        bodyBattery = newest(Cfg.CH_BB, bodyBattery);
         var rim = cfg[Cfg.LAYOUT] == 1;
         if (rim && colWants(Cfg.CO_SPO2)) {
-            v = newest(Cfg.CH_SPO2);
-            spo2 = (v != null) ? v : spo2;
+            spo2 = newest(Cfg.CH_SPO2, spo2);
         } else {
             spo2 = null;
         }
         if (lineShows(27) || (rim && colWants(33))) {
-            v = newest(Cfg.CH_TEMP);                     // (skipped or empty: the last value stays)
-            watchTemp = (v != null) ? v : watchTemp;
+            watchTemp = newest(Cfg.CH_TEMP, watchTemp);
         }
     }
 
-    private function newest(kind) {
-        var iter = history(kind, (kind == Cfg.CH_TEMP) ? 7200 : ((kind == Cfg.CH_STRESS || kind == Cfg.CH_BB) ? 1800 : 3600), true);
+    private function newest(kind, old) {
+        var iter = history(kind, (kind == Cfg.CH_TEMP) ? 7200 : ((kind == Cfg.CH_STRESS || kind == Cfg.CH_BB) ? 1800 : 3600));
         if (iter == null) {
-            return null;
+            return old;
         }
         var sample = iter.next();
         while (sample != null) {
@@ -2212,27 +2334,28 @@ class SolarFrontierView extends WatchUi.WatchFace {
             }
             sample = iter.next();
         }
-        return null;
+        return old;
     }
 
     private function readWeatherAndSun() as Void {
+        var wd = wx;
         // Garmin weather: read every minute. With Open-Meteo selected only until its first forecast arrives (a new
         // install waits minutes for it), and not when a fetch failed: then the circle shows why.
-        if (cfg[Cfg.WX_SOURCE] == 1 && (wxTs != null || stored("wxErr") != null)) {
+        if (cfg[Cfg.WX_SOURCE] > 0 && (wxTs != null || stored("wxErr") != null)) {
             return;
         }
         clearWeather();
         var cc = Weather.getCurrentConditions();
         if (cc != null) {
-            wx[2] = cc.condition;
-            wx[1] = cc.temperature;
-            wx[12] = cc.highTemperature;
-            wx[13] = cc.lowTemperature;
-            wx[14] = cc.precipitationChance;
-            wx[5] = cc.windSpeed;
-            wx[6] = cc.windBearing;
-            wx[3] = cc.relativeHumidity;
-            wx[4] = cc.feelsLikeTemperature;
+            wd[2] = cc.condition;
+            wd[1] = cc.temperature;
+            wd[12] = cc.highTemperature;
+            wd[13] = cc.lowTemperature;
+            wd[14] = cc.precipitationChance;
+            wd[5] = cc.windSpeed;
+            wd[6] = cc.windBearing;
+            wd[3] = cc.relativeHumidity;
+            wd[4] = cc.feelsLikeTemperature;
             if (cc.temperature != null) {
                 wxNote = null;                           // something to show instead of NO DATA
             }
@@ -2269,8 +2392,9 @@ class SolarFrontierView extends WatchUi.WatchFace {
         }
         if (loc != null) {
             rememberLocation(loc.toDegrees());
+            loc = null;
         }
-        var day = Gregorian.info(now, Time.FORMAT_SHORT);
+        var day = civil(now);
         var n = dayOfYear(day.year, day.month, day.day);
         var tz = System.getClockTime().timeZoneOffset / 3600.0;
         if (locLat != null && locLon != null) {
@@ -2279,17 +2403,13 @@ class SolarFrontierView extends WatchUi.WatchFace {
             if (r != null && f != null) {
                 polar = 0;
                 sunriseMin = r;
-                sunsetMin = f;
-                sunriseText = clockText(r / 60, r % 60);
-                sunsetText = clockText(f / 60, f % 60);
+                sunsetMin = (f < r) ? f + 1440 : f;      // after midnight (far north, June): 24:03, so it follows sunrise
             } else {
                 // no sunrise or sunset today: polar day if the sun is above the horizon at noon, else polar night
                 var dec = 23.44 * Math.sin(2 * Math.PI * (284 + n) / 365.0);
                 polar = (90.0 - (locLat - dec).abs() > 0) ? 1 : -1;
                 sunriseMin = -1;
                 sunsetMin = -1;
-                sunriseText = "--:--";
-                sunsetText = "--:--";
             }
         }
         updateFaith(n, tz, now, day);
@@ -2302,12 +2422,16 @@ class SolarFrontierView extends WatchUi.WatchFace {
 
     // Works out the day: with the sun times (updateSun), at midnight, at sunset and after a settings change.
     private function updateFaith(n, tz, now, day) as Void {
-        var f = cfg[Cfg.FAITH];
+        var cf = cfg;
+        var f = cf[Cfg.FAITH];
         faithKey = -1;
-        if (f > 0 && System.getSystemStats().freeMemory < 1800) {
-            return;                                      // no room for the tables now: keep the times, try next minute
+        if (f > 0 && System.getSystemStats().freeMemory < 1200) {   // (the largest table is 450 characters)
+            return;                                      // no room now: keep the times, try next minute and at sleep
         }
         faithKey = f;
+        if (f == 19) {
+            f = 5;                                       // Hebrew: the Jewish times and date
+        }
         pray = null;
         faithDate = null;
         if (f == 0) {
@@ -2319,9 +2443,19 @@ class SolarFrontierView extends WatchUi.WatchFace {
             month = religiousDate((f == 5 && sunsetMin >= 0 && day.hour * 60 + day.min >= sunsetMin) ? dn + 1 : dn, (f == 5) ? 1 : 0);
         }
         // One text of 4-digit numbers (value + 2000; faithNum): a JSON table took 3 times the memory while it was read.
-        // Layout (tools/make_project.py): per option its first and last event, Fajr and Isha angle; the Rahu slot per
-        // weekday; the events; the Orthodox periods.
-        var e = WatchUi.loadResource(Rez.Strings.FE) as Lang.String;
+        // Layout (tools/make_project.py): per option its first and last event, Fajr and Isha angle; the events. One text
+        // for all Muslim options (which starts with a digit per option: its method), one for the Jewish, one for the
+        // others (with the Rahu slot per weekday after the options, and the Orthodox periods last): only the chosen
+        // tradition's is loaded. Fajr: tenths of a degree, and 1000 for each minute from sunset to Maghrib. Isha: tenths
+        // of a degree, or from 300 tenths of a minute after sunset, and 1000 for each minute from noon to Dhuhr.
+        var e = WatchUi.loadResource((f > 5) ? Rez.Strings.FM : ((f == 5) ? Rez.Strings.FJ : Rez.Strings.FE)) as Lang.String;
+        var h = (f > 5) ? 24 + 16 * e.substring(f - 6, f - 5).toNumberWithBase(16) : 16 * (f % 5);   // the option's numbers
+        if (f == 1) {                                    // Easter to Pentecost: the Regina Caeli instead of the Angelus
+            var y = day.year;                            // (Easter by Gauss's rule, right from 1982 to 2048)
+            var q = (19 * (y % 19) + 24) % 30;
+            q = dn - dayNumber(y, 3, 22) - q - (2 * (y % 4) + 4 * (y % 7) + 6 * q + 5) % 7;
+            month = (q >= 0 && q < 50) ? 8 : -1;         // (events marked like Ramadan's)
+        }
         if (f == 2 || f == 3) {
             faithDate = isFast(dn, day, now, f == 3, e) ? "FAST DAY" : "NO FAST";
             return;
@@ -2330,8 +2464,9 @@ class SolarFrontierView extends WatchUi.WatchFace {
             return;                                      // no sunrise or sunset today, or no position yet
         }
         var p = [];
-        var last = faithNum(e, f * 16 + 4);
-        for (var i = faithNum(e, f * 16); i < last; i += 21) {   // an event: name, kind, a, b, when
+        var last = faithNum(e, h + 4);
+        var first = faithNum(e, h);
+        for (var i = first; i < last; i += 21) {   // an event: name, kind, a, b, when
             var w = faithNum(e, i + 17);                 // 1..7 that weekday only, 20 Ramadan only, negative: except then
             if (w != 0 && ((w.abs() == 20) ? month == 8 : day.day_of_week == w.abs()) != (w > 0)) {
                 continue;
@@ -2340,24 +2475,38 @@ class SolarFrontierView extends WatchUi.WatchFace {
             var v = faithNum(e, i + 13);
             var k = e.substring(i + 8, i + 9).toNumber();
             if (a < 0 && k < 3) {
-                a = faithNum(e, f * 16 + 4 - 4 * a);     // the method's Fajr (-1) or Isha (-2) angle
+                a = faithNum(e, h + 4 - 4 * a) % 1000;     // the method's Fajr (-1) or Isha (-2) angle
             }
             if (k == 1 || k == 2) {
-                v = twilight(n, tz, a, k == 1);
+                // (0: Umm al-Qura, whose Isha minutes are events of their own, below)
+                v = (a == 0) ? null : ((a > 300) ? sunsetMin + a / 10 : twilight(n, tz, a, k == 1));
             } else if (k == 4) {
-                v = sunEvent(n, locLat, locLon, tz, false, (f > 12) ? -2 : -1);
+                v = sunEvent(n, locLat, locLon, tz, false, (f > 12 && f < 16) ? -2 : -1);
             } else if (k != 0) {                         // a 48ths of the daylight after sunrise, and b minutes
                 if (k == 5) {
-                    a += 6 * e.substring(day.day_of_week + 255, day.day_of_week + 256).toNumber();
+                    a += 6 * e.substring(day.day_of_week + 79, day.day_of_week + 80).toNumber();
                 }
                 v += sunriseMin + (sunsetMin - sunriseMin) * a / 48;
             }
             if (v != null) {
-                p.add(v);
-                p.add(cut(e, i));
+                // Fajr, sunrise, Dhuhr, Jumu'ah, Asr, Maghrib, then Isha (by angle, 90 or 120 minutes)
+                var j = (i - first) / 21;
+                p.add(v + ((j == 5) ? faithNum(e, h + 8) / 1000 : ((j / 2 == 1) ? faithNum(e, h + 12) / 1000 : 0)));
+                p.add(ownScript() ? word(((f == 5) ? 19 : 0) + ((j > 6) ? 6 : j)) : cut(e, i));
             }
         }
         pray = p;
+    }
+
+    // The names in Arabic or Hebrew: options 16 to 25.
+    private function ownScript() {
+        return cfg[Cfg.FAITH] > 15 && cfg[Cfg.FAITH] < 26;
+    }
+
+    // An Arabic or Hebrew word: one glyph of the small and big fonts (tools/arabic, tools/hebrew). 0..6 the prayers,
+    // 7..18 the Hijri months, 19..25 the Jewish times, 26..39 the Jewish months.
+    private function word(k) {
+        return (21888 + k).toChar().toString();
     }
 
     // The number at place i of a prayer table, and the name there (up to its comma).
@@ -2375,11 +2524,15 @@ class SolarFrontierView extends WatchUi.WatchFace {
         var b = rising ? sunriseMin : sunsetMin;
         var most = (1440 - sunsetMin + sunriseMin) * a / 600;
         var t = sunEvent(n, locLat, locLon, tz, rising, 90 + a / 10.0);
+        var jewish = cfg[Cfg.FAITH] % 14 == 5;           // (5 and 19) no share of the night: the angle, or no time at all
+        if (t == null && jewish) {
+            return null;
+        }
         var d = (t == null) ? most : (rising ? b - t : t - b);
         if (d < 0) {
             d += 1440;                                   // after midnight
         }
-        if (d > most) {
+        if (d > most && !jewish) {
             d = most;
         }
         return rising ? ((b > d) ? b - d : 0) : b + d;
@@ -2387,10 +2540,10 @@ class SolarFrontierView extends WatchUi.WatchFace {
 
     // Sets faithDate from the month lengths of the Umm al-Qura (which 0) or Jewish (1) calendar; returns the month (0..).
     private function religiousDate(dn, which) {
-        // 26 month names of 11 characters, then the lengths: a hex digit per 4 months, 46 for the Umm al-Qura
-        var c = WatchUi.loadResource(Rez.Strings.FD) as Lang.String;
+        // 12 or 14 month names of 11 characters, then the lengths: a hex digit per 4 months
+        var c = WatchUi.loadResource((which == 0) ? Rez.Strings.FH : Rez.Strings.FD) as Lang.String;
         var d = dn - ((which == 0) ? 20620 : 20708);     // the first day of each list
-        var o = 286 + which * 46;
+        var o = 132 + which * 22;
         var end = (which == 0) ? 180 : 186;
         var y = 5787;
         var m = 0;
@@ -2399,7 +2552,10 @@ class SolarFrontierView extends WatchUi.WatchFace {
             var leap = which == 1 && (7 * y + 1) % 19 < 7;
             if (d < len) {
                 // the Jewish list has ADAR 1 and ADAR 2 at 5 and 6, and the plain ADAR of ordinary years last
-                faithDate = (d + 1).format("%d") + " " + cut(c, 11 * (which * 12 + ((which == 0 || leap || m < 5) ? m : ((m == 5) ? 13 : m + 1))));
+                var ds = (d + 1).format("%d");
+                var k = (which == 0 || leap || m < 5) ? m : ((m == 5) ? 13 : m + 1);
+                // Arabic and Hebrew are read from the right: the day, then the month
+                faithDate = ownScript() ? word(7 + 19 * which + k) + " " + ds : ds + " " + cut(c, 11 * k);
                 return m;
             }
             d -= len;
@@ -2414,7 +2570,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
 
     // Orthodox fast days (Romanian and Greek practice; the old calendar's fixed dates come 13 days later).
     private function isFast(dn, day, now, old, r) {
-        var g = Gregorian.info(new Time.Moment(now.value() - (old ? 1123200 : 0)), Time.FORMAT_SHORT);
+        var g = civil(new Time.Moment(now.value() - (old ? 1123200 : 0)));
         var y = day.year;                                // days since Orthodox Easter (Meeus, Julian calendar + 13 days)
         var k = (19 * (y % 19) + 15) % 30;
         k = k + (2 * (y % 4) + 4 * (y % 7) - k + 34) % 7 + 114;
@@ -2423,7 +2579,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
         if (x[0] >= 57 && x[1] <= 628) {
             return true;
         }
-        for (var i = 893; i < r.length(); i += 10) {     // periods: fast (1) or free (0), which of the two, from, to
+        for (var i = 318; i < r.length(); i += 10) {     // periods: fast (1) or free (0), which of the two, from, to
             g = x[r.substring(i + 1, i + 2).toNumber()];
             if (g >= faithNum(r, i + 2) && g <= faithNum(r, i + 6)) {
                 return r.substring(i, i + 1).equals("1");
@@ -2434,26 +2590,31 @@ class SolarFrontierView extends WatchUi.WatchFace {
 
     // The next time: [ name, clock time, "-26M" left or "+5M" since it began, minutes left ]. After the day's last time: tomorrow's
     // first. A time stays "next" for 15
-    // minutes after it begins, except the Jewish ones, which are mostly deadlines (Shema, candles): those go at
-    // once. Without times: the Orthodox fast or the date, or why (PRAYER SET UP: no tradition chosen; PRAYER NO GPS).
+    // minutes after it begins (Muslim: 30, as people often pray a while after the call), or until the following one
+    // begins, except the Jewish ones, which are mostly deadlines (Shema, candles): those go at once. Without times: the Orthodox fast or the date, or why (PRAYER SET UP: no tradition chosen; PRAYER NO GPS).
     private function nextPrayer() {
-        if (pray == null) {
+        var pr = pray;
+        if (pr == null) {
             return (faithDate == null) ? [ (cfg[Cfg.FAITH] == 0) ? "SET UP" : "NO GPS", "PRAYER", "", 0 ]
                 : [ faithDate, "TODAY", "", 0 ];
         }
-        var t = System.getClockTime();
-        var m = t.hour * 60 + t.min;
+        var m = nowMinute();
         var i = 0;
-        var stay = (cfg[Cfg.FAITH] == 5) ? 0 : 15;
-        while (i < pray.size() && m >= pray[i] + stay) {
+        var f = cfg[Cfg.FAITH];
+        var stay = (f % 14 == 5) ? 0 : ((f > 5) ? 30 : 15);  // (5 and 19: Jewish; the others from 6: Muslim)
+        if (m + 1440 < pr[pr.size() - 2] + stay) {   // yesterday's last time is after midnight, or began shortly before
+            m += 1440;
+            i = pr.size() - 2;
+        }
+        while (i < pr.size() && (m >= pr[i] + stay || (i + 2 < pr.size() && m >= pr[i + 2]))) {
             i += 2;
         }
-        if (i == pray.size()) {
+        if (i == pr.size()) {
             i = 0;                                       // tomorrow's first
             m -= 1440;
         }
-        m = pray[i] - m;
-        return [ pray[i + 1], clockText(pray[i] / 60 % 24, pray[i] % 60), ((m > 0) ? "-" : "+") + hm(m.abs()), m ];
+        m = pr[i] - m;
+        return [ pr[i + 1], clockText(pr[i]), ((m > 0) ? "-" : "+") + hm(m.abs()), m ];
     }
 
     // Pressure now, its 3-hour change and trend. The whole 3 hours (for the change, trend and storm alert)
@@ -2465,7 +2626,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
     // at most every 15 minutes.
     private function readPressTrend(nowSec) as Void {
         if (nowSec - pressRead >= 900) {
-            var iter = history(Cfg.CH_PRESSURE, 10800, false);
+            var iter = history(Cfg.CH_PRESSURE, 10800);
             if (iter != null) {                          // skipped for memory: keep the previous values
                 pressRead = nowSec;
                 var first = null;
@@ -2476,10 +2637,10 @@ class SolarFrontierView extends WatchUi.WatchFace {
                     if (d != null) {
                         var v = d.toFloat();
                         if (validSample(Cfg.CH_PRESSURE, v)) {
-                            if (first == null) {
-                                first = v;
+                            if (last == null) {
+                                last = v;                // newest first
                             }
-                            last = v;
+                            first = v;
                         }
                     }
                     sample = iter.next();
@@ -2516,7 +2677,8 @@ class SolarFrontierView extends WatchUi.WatchFace {
     // read): it is applied when a fetch arrives (weatherArrived, with the data already in memory) and when the
     // face is shown (onShow). Each minute only its age is checked.
     private function checkWeatherAge(nowSec) as Void {
-        if (cfg[Cfg.WX_SOURCE] != 1) {
+        var wd = wx;
+        if (cfg[Cfg.WX_SOURCE] == 0) {
             wxNote = null;
             return;
         }
@@ -2530,25 +2692,26 @@ class SolarFrontierView extends WatchUi.WatchFace {
             wxNote = errNote(stored("wxErr"));
             return;
         }
-        if (wx[22] != null && dayOf(wxTs) != dayOf(nowSec)) {
+        if (wd[22] != null && dayOf(wxTs) != dayOf(nowSec)) {
             // past midnight before the next fetch: yesterday's "tomorrow" is today. The hourly values stay valid.
-            wx[12] = wx[18];
-            wx[13] = wx[19];
-            wx[24] = null;
-            wx[25] = null;
-            wx[18] = null;
-            wx[19] = null;
-            wx[20] = null;
-            wx[21] = null;
-            wx[22] = null;                               // (done once: the next minutes skip this)
-        }
-        if (!wxStale && age > Cfg.WX_MINUTES[cfg[Cfg.WX_INTERVAL]] * 120 + 600) {   // 2 intervals + 10 min
-            wxStale = true;                             // only the "now" values: forecasts stay, off-grid too
-            var k = [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 23, 26, 29, 32, 33, 34, 35, 36, 37 ]b;
-            for (var i = 0; i < k.size(); i += 1) {
-                wx[k[i]] = null;
+            wd[43] = wd[12];
+            wd[44] = wd[13];
+            for (var i = 0; i < 9; i += 1) {
+                wd[OUTLOOK[i]] = wd[OUTLOOK[i + 9]];
+                wd[OUTLOOK[i + 9]] = null;
             }
+            forget([ 21, 22, 40, 41, 55, 56, 57 ]b);     // (done once: the next minutes skip this)
+        }
+        if (!wxStale && age > Cfg.WX_MINUTES[cfg[Cfg.WX_SOURCE]] * 120 + 600) {   // 2 intervals + 10 min
+            wxStale = true;                             // only the "now" values: forecasts stay, off-grid too
+            forget([ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 23, 26, 29, 32, 33, 34, 35, 36, 37 ]b);
             wxNote = errNote(stored("wxErr"));
+        }
+    }
+
+    private function forget(k) as Void {
+        for (var i = 0; i < k.size(); i += 1) {
+            wx[k[i]] = null;
         }
     }
 
@@ -2559,7 +2722,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
 
     // Applies a weather summary (from a fetch or from storage), or shows why there is none.
     private function loadWeather(o, nowSec) as Void {
-        if (cfg == null || cfg[Cfg.WX_SOURCE] != 1) {
+        if (cfg == null || cfg[Cfg.WX_SOURCE] == 0) {
             return;
         }
         var ts = (o instanceof Lang.Array && o.size() >= 40) ? o[0] : null;   // a summary (40 values), or an error number
@@ -2573,6 +2736,12 @@ class SolarFrontierView extends WatchUi.WatchFace {
         if (!(o instanceof Lang.Array)) {                // tells the compiler: from here on, o is an array
             return;
         }
+        if (o.size() > 58) {
+            o = o.slice(0, 43);                          // stored by beta 2 to 5: other values from 43 on
+        }
+        while (o.size() < 58) {
+            o.add(null);                                 // stored by an older version: fewer values
+        }
         wxNote = null;
         wxStale = false;
         wxTs = ts;
@@ -2585,19 +2754,19 @@ class SolarFrontierView extends WatchUi.WatchFace {
         // a server error (5xx): fetch again in 5 minutes, until a success; without phone (-104) or position (-1)
         // stay at the normal interval, so a phone left behind does not wake the watch every 5 minutes
         wxRetry = (data instanceof Lang.Number) && data >= 500;
-        loadWeather(data, Time.now().value());
+        loadWeather(data, secs());
         lastMinute = -1;
     }
 
     // Day of the month of a time in seconds (forecasts are only kept on the day they were fetched).
     private function dayOf(sec) {
-        return Gregorian.info(new Time.Moment(sec), Time.FORMAT_SHORT).day;
+        return civil(new Time.Moment(sec)).day;
     }
 
     // All weather values.
     // The weather summary (WeatherService's 40 values) is kept as is, in wx, and read in place.
     private function clearWeather() as Void {
-        for (var i = 0; i < 40; i += 1) {
+        for (var i = 0; i < 58; i += 1) {
             wx[i] = null;
         }
         wx[31] = 0;                                      // pollen type: none
@@ -2609,7 +2778,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
         }
         var la = deg[0].toFloat();
         var lo = deg[1].toFloat();
-        if (la < -90.0 || la > 90.0 || lo < -180.0 || lo > 180.0 || (la == 0.0 && lo == 0.0)) {
+        if (la.abs() > 90 || lo.abs() > 180 || (la == 0 && lo == 0)) {
             return;
         }
         var moved = locLat == null || locLon == null || (la - locLat).abs() > 0.05 || (lo - locLon).abs() > 0.05;
@@ -2633,18 +2802,17 @@ class SolarFrontierView extends WatchUi.WatchFace {
     private function drawWeather(dc as Dc) as Void {
         var night = polar < 0;                           // polar night: the night icons all day
         if (sunriseMin >= 0 && sunsetMin >= 0) {
-            var t = System.getClockTime();
-            var nowMin = t.hour * 60 + t.min;
+            var nowMin = nowMinute();
             night = (nowMin < sunriseMin) || (nowMin >= sunsetMin);
         }
         var icon = weatherIcon(wx[2], night);
-        drawIcon(dc, icon, subCx - Ic.W[icon] / 2, subCy - 25 + (23 - Ic.H[icon]) / 2);
+        drawIcon(dc, icon, SUB_X - Ic.W[icon] / 2, SUB_Y - 25 + (23 - Ic.H[icon]) / 2);
 
         if (wxNote != null) {                           // Open-Meteo selected but no data: say why
-            dc.drawText(subCx, subCy + 6, fSmall, wxNote, Graphics.TEXT_JUSTIFY_CENTER);   // centred in the temperature's place
+            dc.drawText(SUB_X, SUB_Y + 2, fSmall, wxNote, Graphics.TEXT_JUSTIFY_CENTER);   // centred in the temperature's place
             return;
         }
-        drawTemp(dc, wx[1], subCy + 2);           // centred on its digits; the degree sign hangs to the right
+        drawTemp(dc, wx[1], SUB_Y + 2);           // centred on its digits; the degree sign hangs to the right
     }
 
     // ISO week: the week belongs to the year its Thursday falls in.
@@ -2670,6 +2838,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
     // come from the font's own metrics (TimeInk: ink offset X, ink width W, advance A per digit, generated with
     // the fonts), so the clock is drawn without temporary texts or measurements (idea from the ChatGPT review).
     private function drawTime(dc as Dc, clock) as Void {
+        var cf = cfg;
         var h = clock.hour;
         var two = h24;                       // 24 h: always two hour digits
         if (!two) {
@@ -2677,10 +2846,10 @@ class SolarFrontierView extends WatchUi.WatchFace {
             if (h == 0) {
                 h = 12;
             }
-            two = h >= 10 || cfg[Cfg.TIMEFMT] == 3;    // "12 hours, 09:05": always two hour digits
+            two = h >= 10 || cf[Cfg.TIMEFMT] == 3;    // "12 hours, 09:05": always two hour digits
         }
         var m = clock.min;
-        var style = cfg[Cfg.COLON];
+        var style = cf[Cfg.COLON];
         var extra = (style == 0) ? 2 : 0;                // no colon: 2 px more between digits
         var half = (style == 0) ? 0 : 2;                 // circles and squares: 5 px wide
         var hu = h % 10;
@@ -2696,32 +2865,50 @@ class SolarFrontierView extends WatchUi.WatchFace {
             hx += c - CX;
             mx += c - CX;
         }
-        if (extra == 0) {
-            dc.drawText(hx, 74, fSmall, glyphs(4, h.format(two ? "%02d" : "%d")), Graphics.TEXT_JUSTIFY_LEFT);
+        // digit by digit, each as wide as in the font (plus 2 px without a colon)
+        if (two) {
+            digit(dc, hx, h / 10, fSmall);
+            hx += TimeInk.A[h / 10] + extra;
+        }
+        digit(dc, hx, hu, fSmall);
+        digit(dc, mx, mt, fMinutes);
+        digit(dc, mx + TimeInk.A[mt] + extra, mu, fMinutes);
+        if (style != 0) {
             drawIcon(dc, (style == 1) ? Ic.K_DOT : Ic.K_SQ, c - 2, 86);   // colon: circles or squares
-            dc.drawText(mx, 74, fMinutes, glyphs(4, m.format("%02d")), Graphics.TEXT_JUSTIFY_LEFT);
-        } else {
-            if (two) {
-                dc.drawText(hx, 74, fSmall, glyphs(4, (h / 10).format("%d")), Graphics.TEXT_JUSTIFY_LEFT);
-                hx += TimeInk.A[h / 10] + extra;
+            if (style > 2) {
+                // 3: AM / PM, the solid square says which half of the day (12 hours). 4: alerts, hollow on top without
+                // the phone, hollow below with unread messages
+                var pm = clock.hour >= 12;
+                ink(dc, bg);
+                if ((style == 3) ? !h24 && pm : !phoneOn) {
+                    dc.fillRectangle(c - 1, 88, 3, 3);
+                }
+                if ((style == 3) ? !h24 && !pm : notifs > 0) {
+                    dc.fillRectangle(c - 1, 102, 3, 3);
+                }
+                ink(dc, fg);
             }
-            dc.drawText(hx, 74, fSmall, glyphs(4, hu.format("%d")), Graphics.TEXT_JUSTIFY_LEFT);
-            dc.drawText(mx, 74, fMinutes, glyphs(4, mt.format("%d")), Graphics.TEXT_JUSTIFY_LEFT);
-            dc.drawText(mx + TimeInk.A[mt] + extra, 74, fMinutes, glyphs(4, mu.format("%d")), Graphics.TEXT_JUSTIFY_LEFT);
         }
         if (ditherMinutes) {
             // Knock out every other pixel of the solid minutes in the background colour.
             // Clipped to the minutes, so nothing else is touched; even x keeps the pattern aligned.
             var x0 = mx + TimeInk.X[mt];
             var x1 = mx + TimeInk.A[mt] + extra + TimeInk.X[mu] + TimeInk.W[mu] - 1;
-            dc.setClip(x0, 74, x1 - x0 + 1, 42);         // rows 74..115: the device draws the digits 1 px lower
-            dc.setColor(bg, Graphics.COLOR_TRANSPARENT);
+            // rows 74..115: the device draws the digits 1 px lower. A minutes style with a value (Cfg.FILL) stays solid
+            // from below: 1 row for each 1/41 of it
+            dc.setClip(x0, 74, x1 - x0 + 1,
+                       42 - ((cf[Cfg.MINUTES] < 4) ? 0 : lit(gaugeValue(Cfg.FILL[cf[Cfg.MINUTES] - 4]), 41)));
+            ink(dc, bg);
             for (var tx = x0 - (x0 % 2); tx <= x1; tx += 16) {
                 drawIcon(dc, Ic.M_CHK, tx, 74);
             }
-            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+            ink(dc, fg);
             dc.clearClip();
         }
+    }
+
+    private function digit(dc as Dc, x, d, font) as Void {
+        dc.drawText(x, 74, font, (20480 + 4 * 256 + 48 + d).toChar().toString(), Graphics.TEXT_JUSTIFY_LEFT);
     }
 
     // Heart rate now: read once per redraw (readHrNow), then reused. Each Activity.getActivityInfo() call
@@ -2731,81 +2918,90 @@ class SolarFrontierView extends WatchUi.WatchFace {
     // ------------------------------------------------------------ circle (subscreen)
 
     private function drawCircle(dc as Dc, now, clock) as Void {
+        var wd = wx;
         var mode = cfg[Cfg.CIRCLE];
         if (mode == Cfg.CM_OFF) {
             return;
         }
+        var cx = SUB_X;
+        var cy = SUB_Y;
+        var av = null;                                   // the dotted arc, 0..100 (null: none)
         if (mode == Cfg.CM_SEC) {
             // Seconds only after a wrist raise (the face redraws every second then); at rest the circle stays
             // empty, so there is no redraw every second while the watch rests. The dotted arc fills over the minute.
             if (awake) {
-                drawCentered(dc, glyphs(1, clock.sec.format("%02d")), subCy - 10);
+                drawCentered(dc, glyphs(1, clock.sec.format("%02d")), cy - 10);
+                av = clock.sec * 100 / 59;
             }
-            return;
-        }
-        var cx = subCx;
-        var cy = subCy;
-        if (mode == Cfg.CM_HILO) {
-            drawTri(dc, cx - 13, 11, true);
-            dc.drawText(cx - 2, 8, fSmall, num(userTemp(wx[12])), Graphics.TEXT_JUSTIFY_LEFT);
-            drawTemp(dc, wx[1], cy - 9);
-            drawTri(dc, cx - 13, 47, false);
-            dc.drawText(cx - 2, 44, fSmall, num(userTemp(wx[13])), Graphics.TEXT_JUSTIFY_LEFT);
-        } else if ((mode == Cfg.CM_NEXT3H || (mode == Cfg.CM_TOMORROW && wx[18] == null))
+        } else if (mode == Cfg.CM_HILO) {
+            pair(dc, Ic.T_UP, 11, tempNum(wd[12]), 7);
+            drawTemp(dc, wd[1], cy - 9);
+            pair(dc, Ic.T_DN, 46, tempNum(wd[13]), 42);
+            if (wd[1] != null && wd[13] != null && wd[12] != null && wd[12] > wd[13]) {
+                av = (wd[1] - wd[13]) * 100.0 / (wd[12] - wd[13]);
+            }
+        } else if ((mode == Cfg.CM_NEXT3H || ((mode == Cfg.CM_TOMORROW || mode >= Cfg.CM_DAY) && wd[18] == null))
                    && (wxNote != null || wxTs == null)) {
             // no forecast: the title, then why (NO DATA, NO GPS or the error number); with Garmin weather, the
             // source these two need (they come only from Open-Meteo)
-            drawCentered(dc, (mode == Cfg.CM_NEXT3H) ? "+3H" : "TMRW", 6);
-            if (wxNote != null || cfg[Cfg.WX_SOURCE] == 1) {
-                drawCentered(dc, (wxNote != null) ? wxNote : "NO DATA", cy + 6);
+            drawCentered(dc, (mode == Cfg.CM_NEXT3H) ? "+3H" : ((mode >= Cfg.CM_DAY) ? "DAY" : "TMRW"), 6);
+            if (wxNote != null || cfg[Cfg.WX_SOURCE] > 0) {
+                drawCentered(dc, (wxNote != null) ? wxNote : "NO DATA", cy + 1);
             } else {
                 drawCentered(dc, "OPEN", cy - 9);
                 drawCentered(dc, "METEO", cy + 3);
             }
         } else if (mode == Cfg.CM_NEXT3H) {
-            drawCentered(dc, "+3H", 6);
-            drawIconBox(dc, weatherIcon(wx[16], false), cx - 27, cy - 13, 28, 23);
-            var t3 = tempNum(wx[15]) + "°";
-            t3 = glyphs(0, t3);
-            var w3 = dc.getTextWidthInPixels(t3, fSmall);
-            var x3 = cx + 3;
-            if (x3 + w3 > cx + 29) {
-                x3 = cx + 29 - w3;
-            }
-            dc.drawText(x3, cy - 7, fSmall, t3, Graphics.TEXT_JUSTIFY_LEFT);
-            drawIcon(dc, Ic.C_DROPS, cx - 19, 44);
-            dc.drawText(cx - 6, 45, fSmall, pctText(wx[17]), Graphics.TEXT_JUSTIFY_LEFT);
+            drawCentered(dc, "+3H", 5);
+            var i3 = weatherIcon(wd[16], false);
+            pair(dc, i3, cy - 14 + (23 - Ic.H[i3]) / 2, tempNum(wd[15]) + "°", cy - 9);
+            pair(dc, Ic.C_DROPS, 43, pctText(wd[17]), 42);
         } else if (mode == Cfg.CM_TOMORROW) {
-            drawCentered(dc, (wx[22] == null) ? "TMRW" : DAYS.substring(3 * (wx[22]), 3 * (wx[22]) + 3), 6);
-            drawIconBox(dc, weatherIcon(wx[20], false), cx - 27, cy - 13, 27, 23);
-            drawHiLoLine(dc, num(userTemp(wx[18])), cy - 12, true);
-            drawHiLoLine(dc, num(userTemp(wx[19])), cy + 2, false);
-            drawIcon(dc, Ic.C_DROPS, cx - 19, 44);
-            dc.drawText(cx - 6, 45, fSmall, pctText(wx[21]), Graphics.TEXT_JUSTIFY_LEFT);
+            drawCentered(dc, (wd[22] == null) ? "TMRW" : DAYS.substring(3 * (wd[22]), 3 * (wd[22]) + 3), 5);
+            var i4 = weatherIcon(wd[20], false);
+            var hi = tempNum(wd[18]);
+            var lo = tempNum(wd[19]);
+            var w4 = wide(dc, hi);
+            var w5 = wide(dc, lo);
+            w4 = (w5 > w4) ? w5 : w4;
+            var tw = (Ic.W[i4] + w4 > 47) ? 1 : 10;          // the triangles, left out when it is too wide (-23, -34)
+            var x4 = cx - (Ic.W[i4] + tw + w4) / 2;          // the icon and both temperatures, centred together
+            drawIcon(dc, i4, x4, cy - 14 + (23 - Ic.H[i4]) / 2);
+            x4 += Ic.W[i4] + 1;
+            if (tw > 1) {
+                drawTri(dc, x4, cy - 10, true);
+                drawTri(dc, x4, cy + 2, false);
+            }
+            txt(dc, x4 + tw, cy - 13, hi);
+            txt(dc, x4 + tw, cy - 1, lo);
+            pair(dc, Ic.C_DROPS, 43, pctText(wd[21]), 42);
         } else if (mode == Cfg.CM_RAIN) {
-            drawIcon(dc, Ic.C_DROP, cx - 5, 5);
-            bigValue(dc, pctText(wx[14]), 21, "RAIN", 45);
+            iconValue(dc, Ic.C_DROP, 5, 5, pctText(wd[14]), 21, "RAIN", 45);
         } else if (mode == Cfg.CM_WIND) {
-            if (wx[6] != null) {
+            if (wd[6] != null) {
                 // where the wind comes from, as compass letters: cut from one text, start i + i / 2, length 1 or 2
-                var i = (((wx[6].toFloat() + 382.5) / 45.0).toNumber()) % 8;
+                var i = (((wd[6].toFloat() + 382.5) / 45.0).toNumber()) % 8;
                 dc.drawText(cx, 6, fSmall, "NNEESESSWWNW".substring(i + i / 2, i + i / 2 + 1 + i % 2), Graphics.TEXT_JUSTIFY_CENTER);
             }
-            bigValue(dc, speedNum(wx[5]), 22, distMi ? "MPH" : "KMH", 45);
+            bigValue(dc, speedNum(wd[5]), 22, distMi ? "MPH" : "KMH", 45);
+            av = (wd[5] == null) ? null : wd[5] * 7.2;       // 0-50 km/h
         } else if (mode == Cfg.CM_HR) {
-            drawIcon(dc, Ic.I_HEART, cx - 5, 8);
-            bigValue(dc, num(hrNow), 21, "BPM", 45);
+            iconValue(dc, Ic.I_HEART, 5, 8, num(hrNow), 21, "BPM", 45);
+            if (hrNow != null && restHr != null && hrZones != null && hrZones.size() >= 6 && hrZones[5] > restHr) {
+                av = (hrNow - restHr) * 100.0 / (hrZones[5] - restHr);
+            }
         } else if (mode == Cfg.CM_BB) {
-            drawIcon(dc, Ic.I_BOLT, cx - 5, 9);
-            bigValue(dc, num(bodyBattery), 18, "BB", 40);
+            iconValue(dc, Ic.I_BOLT, 5, 9, num(bodyBattery), 21, "BB", 44);
+            av = bodyBattery;
         } else if (mode == Cfg.CM_DUAL) {                  // thunderstorm forecast (replaced the 2nd time zone)
             drawIcon(dc, Ic.S_STORM, cx - 5, 9);
-            if (wx[26] != null && wx[26] > now.value() + 900) {
-                drawCentered(dc, glyphs(0, clockAt(wx[26])), cy - 6);           // its start, in the big digits
+            if (wd[26] != null && wd[26] > now.value() + 900) {
+                drawCentered(dc, glyphs(0, clockAt(wd[26])), cy - 6);           // its start, in the big digits
             } else {
-                drawCentered(dc, (wx[36] == null) ? "--" : ((wx[26] == null) ? "NONE 6H" : "NOW"), cy - 2);
+                drawCentered(dc, (wd[36] == null) ? "--" : ((wd[26] == null) ? "NONE 6H" : "NOW"), cy - 2);
             }
-            drawCentered(dc, "TSTORM", 44);
+            drawCentered(dc, "STORM", 42);
+            av = (wd[26] == null) ? null : 100.0 - (wd[26] - now.value()) / 216.0;   // fills as the storm nears (6 h)
         } else if (mode == Cfg.CM_SUN) {
             var ns = nextSun(clock.hour * 60 + clock.min);
             drawIcon(dc, Ic.I_SUNHZ, cx - 6, 10);
@@ -2816,115 +3012,62 @@ class SolarFrontierView extends WatchUi.WatchFace {
                 drawCentered(dc, glyphs(0, (ns == null) ? "--:--" : ns[0]), cy - 7);
                 drawCentered(dc, (ns == null) ? "--" : hm(ns[1]), 44);
             }
+            av = daylightLeft();
         } else if (mode == Cfg.CM_MOON) {
             var nowS = now.value();
-            drawIcon(dc, Ic.MB0 + moonGlyph(nowS, 16), cx - 12, cy - 17);
-            var lText = num(moonLit(nowS));
-            dc.drawText(cx - dc.getTextWidthInPixels(lText, fSmall) / 2, 45, fSmall, lText + "%", Graphics.TEXT_JUSTIFY_LEFT);
+            drawIcon(dc, Ic.MB0 + moonGlyph(nowS, 16), cx - 12, cy - 20);
+            drawCentered(dc, pctText(moonLit(nowS)), 42);
+            av = moonAge(nowS) * 100.0 / SYNODIC;
         } else if (mode == Cfg.CM_ALTITUDE) {
-            drawIcon(dc, Ic.C_MOUNT, cx - 8, 8);
-            bigValue(dc, num(altitude), 21, elevFt ? "FT" : "M", 45);
+            iconValue(dc, Ic.C_MOUNT, 8, 6, num(altitude), 21, elevFt ? "FT" : "M", 45);
         } else if (mode == Cfg.CM_PRESSURE) {
-            if (pressureTrend > 0) {
-                drawTri(dc, cx - 4, 10, true);
-            } else if (pressureTrend < 0) {
-                drawTri(dc, cx - 4, 10, false);
+            if (pressureTrend != 0) {
+                drawTri(dc, cx - 4, 10, pressureTrend > 0);
             } else {
                 dc.fillRectangle(cx - 4, 11, 9, 2);
             }
-            drawCentered(dc, glyphs(0, (pressure == null) ? "--" : num(pressure / 100.0)), 23);
+            drawCentered(dc, glyphs(0, fieldText(Cfg.FI_PRESSURE)), 23);
             drawCentered(dc, "HPA", 44);
+            av = (pressure == null) ? null : (pressure / 100.0 - 950.0);   // 950-1050 hPa
         } else if (mode == Cfg.CM_PRAY) {
             var p = nextPrayer();                        // its time, its name, the time left (or since it began)
             drawCentered(dc, p[1], 9);
             drawCentered(dc, p[0], cy - 6);
             drawCentered(dc, p[2], 42);
+        } else if (mode >= Cfg.CM_DAY) {
+            var o = outlook(mode - Cfg.CM_DAY);          // the day, its icon, one value
+            drawCentered(dc, o[3], 4);
+            drawIcon(dc, o[1], cx - Ic.W[o[1]] / 2, 16 + (23 - Ic.H[o[1]]) / 2);
+            drawCentered(dc, o[2], 40);
         } else if (mode == Cfg.CM_NOTIF) {
-            drawIcon(dc, Ic.C_MAIL, cx - 8, 7);
-            bigValue(dc, num(notifs), 21, "NEW", 45);
+            iconValue(dc, Ic.C_MAIL, 8, 7, num(notifs), 21, "NEW", 45);
         } else if (mode == Cfg.CM_BATTERY) {
-            dc.drawRectangle(cx - 8, 9, 14, 8);
-            dc.fillRectangle(cx + 6, 11, 2, 4);
-            var bf = (battery * 10.0 / 100.0 + 0.5).toNumber();
-            if (bf > 10) {
-                bf = 10;
-            }
+            drawIcon(dc, Ic.K_BATC, cx - 8, 8);
+            var bf = lit(battery, 10);
             if (bf > 0) {
                 dc.fillRectangle(cx - 6, 11, bf, 4);
             }
-            bigValue(dc, num(battDays), 18, "DAYS", 40);
+            bigValue(dc, num(battDays), 20, "DAYS", 43);
+            av = battery;
         } else {
             drawWeather(dc);
+            av = wd[14];                                 // the chance of rain
         }
-    }
-
-    // Dotted progress arc inside the circle: only the filled dots, clockwise from the top.
-    private function drawArc(dc as Dc, pct) as Void {
-        if (pct == null || arcX == null) {
-            return;
+        for (var d = lit(av, 30) - 1; d >= 0; d -= 1) {      // only the filled dots, clockwise from the top
+            dc.fillRectangle(ARC[d], ARC[d + 30], 2, 2);
         }
-        var lit = (pct * 30 / 100.0 + 0.5).toNumber();
-        if (lit > 30) {
-            lit = 30;
-        }
-        for (var i = 0; i < lit; i += 1) {
-            dc.fillRectangle(arcX[i], arcY[i], 2, 2);
-        }
-    }
-
-    // What the arc shows in each circle mode (null: no arc).
-    private function arcValue(mode, now, clock) {
-        if (mode == Cfg.CM_SEC) {
-            return awake ? clock.sec * 100 / 59 : null;  // the arc fills over the minute
-        }
-        if (mode == Cfg.CM_BB) {
-            return bodyBattery;                          // the dotted arc shows the level (no ring)
-        }
-        if (mode == Cfg.CM_BATTERY) {
-            return battery;
-        }
-        if (mode == Cfg.CM_WEATHER) {
-            return wx[14];
-        }
-        if (mode == Cfg.CM_HILO) {
-            if (wx[1] != null && wx[13] != null && wx[12] != null && wx[12] > wx[13]) {
-                return (wx[1] - wx[13]) * 100.0 / (wx[12] - wx[13]);
-            }
-            return null;
-        }
-        if (mode == Cfg.CM_WIND) {
-            return (wx[5] == null) ? null : wx[5] * 3.6 * 2.0;          // 0-50 km/h
-        }
-        if (mode == Cfg.CM_HR) {
-            var hr = hrNow;
-            if (hr != null && restHr != null && hrZones != null && hrZones.size() >= 6 && hrZones[5] > restHr) {
-                return (hr - restHr) * 100.0 / (hrZones[5] - restHr);
-            }
-            return null;
-        }
-        if (mode == Cfg.CM_DUAL) {                          // the ring fills as the storm nears (6 h)
-            if (wx[26] == null) {
-                return null;
-            }
-            var v = 100.0 - (wx[26] - now.value()) / 216.0;
-            return (v > 100) ? 100 : ((v < 0) ? 0 : v);
-        }
-        if (mode == Cfg.CM_SUN) {
-            return daylightLeft();
-        }
-        if (mode == Cfg.CM_MOON) {
-            return moonAge(now.value()) * 100.0 / SYNODIC;
-        }
-        if (mode == Cfg.CM_PRESSURE) {
-            return (pressure == null) ? null : (pressure / 100.0 - 950.0);  // 950-1050 hPa
-        }
-        return null;
     }
 
     // Circle views: a big value and a small label under it, both centred.
     private function bigValue(dc as Dc, value, vy, label, ly) as Void {
         drawCentered(dc, glyphs(1, value), vy);
         drawCentered(dc, label, ly);
+    }
+
+    // The same with an icon on top, dx left of the centre.
+    private function iconValue(dc as Dc, icon, dx, iy, value, vy, label, ly) as Void {
+        drawIcon(dc, icon, SUB_X - dx, iy);
+        bigValue(dc, value, vy, label, ly);
     }
 
     // Text in another size: the same characters, moved to that size's page of the font (see fSmall).
@@ -2939,7 +3082,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
     }
 
     private function drawCentered(dc as Dc, text, y) as Void {
-        dc.drawText(subCx, y, fSmall, text, Graphics.TEXT_JUSTIFY_CENTER);
+        dc.drawText(SUB_X, y, fSmall, text, Graphics.TEXT_JUSTIFY_CENTER);
     }
 
     // Celsius from the weather sources -> the watch's temperature unit.
@@ -2956,17 +3099,32 @@ class SolarFrontierView extends WatchUi.WatchFace {
 
     private function drawTemp(dc as Dc, v, y) as Void {
         var t = tempNum(v);
-        dc.drawText(subCx - dc.getTextWidthInPixels(glyphs(1, t), fSmall) / 2, y, fSmall, glyphs(1, t + "°"), Graphics.TEXT_JUSTIFY_LEFT);
+        txt(dc, SUB_X - wide(dc, glyphs(1, t)) / 2, y, glyphs(1, t + "°"));
     }
 
-    private function drawHiLoLine(dc as Dc, text, y, up) as Void {
-        var w = dc.getTextWidthInPixels(text, fSmall);
-        var tx = subCx + 11;
-        if (tx + w > subCx + 29) {
-            tx = subCx + 29 - w;
+    // Circle: an icon and a text side by side, centred together. Beside a big weather icon the gap is 5 px (a sun's
+    // ray must not look like a minus), less when both are wide.
+    private function pair(dc as Dc, icon, iy, text, ty) as Void {
+        var t = text;                                    // beside a weather icon the big digits, if they fit: up to
+        if (icon <= Ic.W_WIND) {                         // "5°" with a wide icon (clouds), "-7°" or "22°" with the others
+            if (text.length() > ((Ic.W[icon] > 24) ? 2 : 3)) {
+                ty += 1;
+            } else {
+                t = glyphs(0, text);
+            }
         }
-        drawTri(dc, tx - 10, y + 3, up);
-        dc.drawText(tx, y, fSmall, text, Graphics.TEXT_JUSTIFY_LEFT);
+        var w = wide(dc, t);
+        var iw = (icon < Ic.W.size()) ? Ic.W[icon] + 2 : 11;   // (the triangles, 9 wide, are not in the table)
+        if (icon <= Ic.W_WIND) {
+            iw += (iw + w > 56) ? 59 - iw - w : 3;
+        } else if (icon == Ic.C_DROPS && w > 31) {
+            iw = 0;                                      // "100%": no room for the drops inside the ring
+        }
+        var x = SUB_X - (iw + w - 1) / 2;
+        if (iw > 0) {
+            drawIcon(dc, icon, x, iy);
+        }
+        txt(dc, x + iw, ty, t);
     }
 
     private function drawTri(dc as Dc, x, y, up) as Void {
@@ -2988,15 +3146,15 @@ class SolarFrontierView extends WatchUi.WatchFace {
     }
 
     // The face's Time format setting (watch setting / 24 h / 12 h / 12 h with a leading zero).
-    private function clockText(hour, minute) {
-        var h = hour;
+    private function clockText(m) {
+        var h = m / 60 % 24;
         if (!h24) {
             h = h % 12;
             if (h == 0) {
                 h = 12;
             }
         }
-        return h.format("%d") + ":" + minute.format("%02d");
+        return "" + h + ":" + (m % 60).format("%02d");
     }
 
     private function dayOfYear(year, month, day) {
@@ -3042,7 +3200,7 @@ class SolarFrontierView extends WatchUi.WatchFace {
     // ------------------------------------------------------------ pixel helpers
 
     private function drawIcon(dc as Dc, idx, x, y) as Void {
-        dc.drawText(x, y, fSmall, (192 + idx).toChar().toString(), Graphics.TEXT_JUSTIFY_LEFT);   // from 192: no control codes
+        txt(dc, x, y, (192 + idx).toChar().toString());   // from 192: no control codes
     }
 
     private function drawIconBox(dc as Dc, idx, x, y, bw, bh) as Void {

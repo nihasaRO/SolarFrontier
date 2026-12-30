@@ -2,6 +2,159 @@
 
 Store numbers and these build numbers may differ; each release here notes the build.
 
+## 1.12
+
+Store release: the same code as beta 9. New: the day outlook, Theme and Gauge style as two settings, weather source and interval as one, a new settings order with its own wording on the phone, a new face for new installs. The clean-up made the room for it. Details under the betas below.
+
+Tested on the watch: an update from 1.11 with untouched settings keeps the face.
+
+## 1.12 (beta 9)
+
+- Day outlook: today's texts have no weekday any more ("7° WARMER"; it was "WED 7° WARMER", which read as tomorrow). A weekday means tomorrow. The circle keeps the weekday as its title.
+
+## 1.12 (beta 8)
+
+- A forecast stored by beta 2 to 5 is longer, with other values at the end; the day outlook read one as snow ("WED SNOW 135659520CM") until the next fetch. Those values are dropped now. 1.11 never stored them.
+- Update from 1.11: if the watch replaces untouched settings by the new defaults, the old ones (Context, heart rate chart) are put back at the first start, so existing faces do not change.
+
+## 1.12 (beta 7)
+
+- Wrist raise: the chart's low and high stand 2 px lower, clear of the column values, with an empty row between the digits and the bars.
+- Line 3: long texts start further left instead of running up to the circle's ring. The outlook says "AIR SEVERE" (it was "AIR EXTREME", too wide).
+- Beta 6 measured in the simulator: 58.6 kB at the peak, 56.9 kB at rest, chart visible after the settings menu (1.11: 58.8 and 57.1).
+
+## 1.12 (beta 6: day outlook)
+
+New:
+
+- Day outlook, on line 3, in the big text and as a circle view: the one thing that sets a day apart. Auto (today until 18:00, then tomorrow), today or tomorrow. The first that applies: thunderstorm, snow from 1 cm, rain from 1 mm, gusts from 55 km/h, frost after a day without, 3° or more colder or warmer than the day before, UV 6 or more, poor air, 6 hours of sun or more, no sun (under an hour), otherwise the high.
+- A weekday in front means the whole day ("WED RAIN 12MM"); a time at the end is today's peak, while it is still ahead ("HIGH 24° 16:00").
+- Context shows the day outlook on calm days instead of "DRY 12H+", and in the evening instead of "TMRW HIGH", unless the face shows the outlook already.
+- After midnight, today's UV maximum, rain and strongest gust come from yesterday's forecast for tomorrow instead of "--".
+
+Settings:
+
+- Theme (dark, light) and Gauge style (blocks, bar) are two settings again. Light faces and bar gauges from 1.11 are kept: the old combined value is converted at the first start.
+- Weather source and Update every are one setting (Garmin, or Open-Meteo every 5 to 60 minutes), so there are still 33 settings (more made Garmin's settings table grow by 0.5 kB). Garmin stays Garmin; an interval other than 30 minutes must be chosen again.
+- New order in both menus, from the top of the face down. The phone has its own, longer wording (settings_text.json: pt, po).
+- New default face: line 3 shows the day outlook, big text with Context instead of the chart.
+
+Checked: 40,000 random faces identical to clean-up 2 (Context's new messages aside), 5,000 forecasts with the same old values, the new values and 60,000 outlook texts against separate calculations, midnight, a forecast stored by 1.11, all 781 menu options. The request's reply (yesterday only in the daily lists) was read from Open-Meteo itself.
+
+## 1.12 (clean-up 2)
+
+Nothing changes on the screen, in the settings or in the weather. About 1 kB of memory less than the first clean-up:
+
+- Functions that read the weather summary or the settings many times use a local copy (3 bytes less for each read).
+- Line 2, the rows and the columns take their icons and texts from one function.
+- Small triangles, arrowheads and battery outlines are characters of the font instead of rectangles.
+- Small tables instead of long conditions; the hourly weather lists are looked up once.
+- Beta 2 to 5 (forecast charts, hour gauges, slim columns, a new menu order) are shelved.
+
+## 1.12 (beta: clean-up only)
+
+Memory clean-up (nothing changes on the screen), to make room for new features:
+
+- The circle's centre and the 30 dots of its arc are numbers in the code (tools/arc.py) instead of being worked out at every start. The centre is the simulator's WatchUi.getSubscreen() for this watch: x 144, y 31.
+- The dotted arc's value is set where each circle view is drawn (arcValue and drawArc are gone).
+- Context returns a message with one trigger at once, without a second list of tests.
+- Sunrise and sunset texts are made when shown, not kept.
+- Shared: the time now (secs), dates (civil), text widths (wide); clock texts are made from minutes; numbers join texts without format(); the Rows layout uses the columns' texts; history is always read newest first; weather codes are looked up in a small table.
+- Not done: larger pages for the settings menu's texts. They would save about 0.2 kB all day, but the open menu is the highest memory moment.
+- Checked against 1.11: 40,000 random faces with the same drawing commands, 6,000 random days and places (sun, polar, prayer times, dates, countdown, time zones), 2,000 pressure trends, 5,000 forecasts, every weather code, midnight, all 773 menu options.
+
+## 1.11
+
+Store release.
+
+- Minutes style: thirteen "Fill" options, all values that change slowly. The minutes fill from below: solid is reached, dotted is still to go. Body Battery, battery, steps, floors, intensity (day, week), move alert, daylight left, moon, rain chance, humidity, UV, air quality.
+- Side gauges: twelve "Range" options, on either side. A block from the low to the high and a wide mark at the value now: temperature, feels-like, wind (to the day's strongest gust), UV, your altitude and the freezing level, and what the watch saw today: altitude, pressure, heart rate, Body Battery, stress, solar intensity, breaths a minute.
+- Colon style: "AM/PM squares" (12-hour time: the solid square on top is AM, below PM) and "Alert squares" (hollow on top: no phone; hollow below: unread messages).
+- Three new values from Open-Meteo: feels-like high and low, and the strongest gust of the day.
+- A gauge's exact value (after a wrist raise) is left out when it has four characters or more: it ran into the column's icon.
+
+Memory clean-up (nothing changes on the screen):
+
+- The weather service's addresses and value names (0.7 kB of text) are no longer in the face's memory: they are a text for the background process only (resources/strings/weather.xml).
+- Repeated code is shared: lit parts of bars, gauges, arc and meters (lit), minutes since midnight (nowMinute), text and colour calls (txt, ink), daylight left, status icons, sensor readings that keep their last value.
+- The time is drawn digit by digit in both colon styles.
+- build.ps1 has -Opt to try another compiler optimisation level (default 2z, as before).
+- Checked against 1.10.5: 20,000 random faces with the same pixels, 5,000 random forecasts with the same requests and the same summary.
+- Checked for 1.11: every fill and range shows its own value; the day's ranges restart at local midnight and survive a restart; a forecast saved by 1.10.5 is kept after the update; no crash without any data.
+
+## 1.10.5
+
+Store release.
+
+- Circle views aligned: on "+3 hours", "Tomorrow" and "Today high / low" each icon and its text are now centred together; before, they started at fixed places and sat up to 3.5 px off centre on "+3 hours". Asked for by a user (Instinct 3 Solar 45 mm).
+- Fixed: on "+3 hours" most temperatures of two digits or more ("22°", "-12°", "68°", "104°") ran into the cloud next to them. Beside a wide icon they now use the smaller digits; "100%" rain leaves out the drops.
+- "Tomorrow" leaves out the two triangles when both temperatures are very wide (-23 / -34).
+- Moon, altitude, battery days, Body Battery, thunderstorm and NO DATA: moved 1 to 4 px so they sit evenly in the ring. "TSTORM" is now "STORM".
+- Checked by running the face's own drawing code in all combinations of metric / US units and 24 / 12 hours: 2,188 circle views and 8,258 whole faces (all line 1, line 3, column and big text options, every hour of the day, extreme cold, heat and altitude).
+
+## 1.10.4.1
+
+- Fixed: the Context message for a snow line near you ("SNOW >800 M": rain here, snow not far above) showed an empty box instead of ">": the character was missing from both text fonts. Reported by a user.
+- tools/make_project.py now stops if a text in the view uses a character the fonts don't have.
+
+## 1.10.4
+
+Store release after an audit of all traditions against independent calendars and formulas.
+
+- Orthodox: 6 January (Theophany; 19 January in the old calendar) is never a fast day, also on a Wednesday or Friday.
+- Jewish: nightfall (8.5 degrees) and dawn (16.1) are no longer pulled in by the share-of-the-night rule, which belongs to the Muslim times: in northern summers NIGHT came too early (London up to 13 minutes) and DAWN too late. Where the sun does not go that low, the time is left out.
+- Catholic: REGINA (Regina Caeli) instead of ANGELUS from Easter Sunday to Pentecost.
+- A last time that falls after midnight, or began shortly before it, stays on show after midnight (Isha in northern summers).
+- Fixed: on very full setups the new day's prayer times and religious date could be skipped for lack of memory and stay on the day before. The limit was still that of the larger tables before 1.10.1 (now 1,200 bytes free instead of 1,800), and the second try when the watch goes back to sleep never came.
+- Checked: Orthodox fasts in both calendars, Hebrew and Hijri dates for 2027 to 2034 (no differences); Rahu Kaal within 1.5 minutes; Jewish times in five cities within 1.5 minutes, nightfall within 5 minutes in the days around the ones without one.
+
+## 1.10.3
+
+Store release: the code of beta 3.
+
+## 1.10.3 (beta 3)
+
+Clearer names, same calculations: "France 12" is now "France (UOIF 12)", "Indonesia 20" is "Indonesia, Malaysia", "League Hanafi" is "World League Hanafi".
+
+## 1.10.3 (beta 2)
+
+(1.10.2 on the store is 1.10.1 uploaded again. An earlier 1.10.3 beta with a separate language setting was not released.)
+
+- Six more Muslim options with Arabic names: ISNA, France 12, Tunisia, Jordan, Morocco, Gulf. Four more with English names: Morocco, Gulf, Portugal, Russia. Appended as 20 to 29; no stored setting changes its meaning.
+- Jordan and Portugal start Maghrib 5 and 3 minutes after sunset, Morocco 5; Morocco and Portugal start Dhuhr 5 minutes after noon. The parameters are those of AlAdhan (api.aladhan.com/v1/methods). Compared with its times for nine city days in December and June: within 1 minute.
+- The tradition list is shown in a neutral order: Off, then the traditions by name (Catholic, Hindu, Jewish, Muslim, Orthodox), each script right after its own tradition, and the methods by name.
+
+## 1.10.1
+
+Store release: the code of beta 5. Measured in the simulator with the Hebrew heavy chart setup, past midnight: 58.4 kB at the peak, of 59.9 kB. The Arabic and Hebrew words have not been checked by a native reader yet, so they are marked beta.
+
+## 1.10.1 (beta 5)
+
+Muslim times stay on show for 30 minutes after they begin ("ASR +25M") instead of 15, a user's idea. A time also gives way as soon as the following one begins (short northern summer nights).
+
+Fixed: where the sun sets after midnight (Iceland and northern Scandinavia around June), sunset counted as early morning of the same day. Midday prayers came out wrong (Dhuhr at 01:21 at 65 N), the Jewish date changed a day early, and daylight left and the next sunset were missing. This was in 1.10 too.
+
+## 1.10.1 (beta 4)
+
+Hebrew names for the Jewish times and months, as a new option at the end of the tradition list ("Hebrew: zmanim", 19): 21 words as single glyphs (tools/hebrew, Heebo Bold). Same times and date as "Jewish: zmanim"; the name stands on the right. A draft, not yet checked by a Hebrew reader.
+
+Beta 3 measured in the simulator with the Arabic heavy chart setup, after a change in the watch menu and past midnight: 58.3 kB at the peak (1.10: 58.5 kB after a change), and Garmin's settings table stays at 692 B with 33 settings.
+
+## 1.10.1 (beta 3)
+
+Two memory tests, no change to any prayer time or date (compared with 1.10 for every tradition).
+
+- The prayer tables are split: one text for the Muslim options (397 characters), one for the Jewish (163), one for the others (375), and the month names likewise (178 and 202). At midnight only the chosen tradition's are loaded, instead of 1,061 and 380 characters. The two Muslim lists share their rows up to Maghrib.
+- 33 settings instead of 34: Gauge style became part of Theme ("Theme and gauges", options 2 and 3 are the bar gauges). k25 is retired. This tests whether Garmin's settings table stays at 0.7 kB after a change on the watch. Whoever had bar gauges must choose them again.
+
+## 1.10.1 (beta 2)
+
+Arabic is now part of the tradition list ("Arabic: Umm al-Qura", "Arabic: Egypt", "Arabic: World League", appended as 16 to 18) instead of a setting of its own. Beta 1 had 35 settings, which made Garmin's settings table 0.5 kB larger, from the first start. During a background event the simulator then reported "Unable to serialize app data" (it could not save the app's data). Little free memory is the likely cause, not a proven one. The words stand on the text's own baseline and are in the big font too, so the drawing code needs no special case.
+
+## 1.10.1 (beta 1)
+
+Arabic prayer names and Hijri months (beta), asked for by a user, for the Muslim options. The 19 words are single glyphs (tools/arabic, 16 px high), so there is no Arabic text processing on the watch. The name stands on the right with the time to its left; the day stands to the right of the month. The lettering is a draft waiting for a native reader's corrections.
+
 ## 1.10
 
 Store release: the code of beta 9. Everything below down to 1.9.27 (which was not released) is new for users of 1.9.26. Measured in the simulator: 57.5 kB peak with the default setup, 58.5 to 58.7 kB in the heaviest ones after changing a setting on the watch, of 59.9 kB.
